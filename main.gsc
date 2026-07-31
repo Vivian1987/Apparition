@@ -112,31 +112,57 @@ onPlayerSpawned()
     if(Is_True(self.runningSpawned))
         return;
     self.runningSpawned = true;
-    
+
+    //Done before the blackscreen wait below so the Lobby Menu is available as early as the script is running
+    self MenuAccessSetup();
+
+
     if(self IsHost() && !IsDefined(self.playerSpawned))
     {
-        antiJoin = GetDvarString("antiJoin");
-        password = GetDvarString("antiJoinPassword");
-
-        if(IsDefined(antiJoin) && antiJoin != "")
+        //Anti-Join re-arms from its dvar so it survives map restarts -- but ONLY in private
+        //matches. The dvar also survives into PUBLIC lobbies you end up hosting, where it kicked
+        //every joining player the moment the match started. Public matches never arm it.
+        if(GetDvarInt("xblive_privatematch") == 1)
         {
-            antiJoin = Int(antiJoin);
+            antiJoin = GetDvarString("antiJoin");
+            password = GetDvarString("antiJoinPassword");
 
-            if(Is_True(antiJoin))
-                level.antiJoin = true;
+            if(IsDefined(antiJoin) && antiJoin != "")
+            {
+                antiJoin = Int(antiJoin);
 
-            level.antiJoinPassword = IsDefined(password) ? password : "";
+                if(Is_True(antiJoin))
+                    level.antiJoin = true;
+
+                level.antiJoinPassword = IsDefined(password) ? password : "";
+            }
+        }
+        else
+        {
+            level.antiJoin = undefined;
         }
 
         level thread RGBFade();
         self thread AntiEndGame();
 
-        GSpawnMax = ReturnMapGSpawnLimit();
+        //Force Host is ON by default and re-applied every match, so it survives map changes and
+        //restarts. Turning it off in the menu writes migration_forceHost 0, and that choice is
+        //respected here -- the dvar is only forced on when it has never been set at all.
+        //Trade-off, stated plainly: with this on you always host and can't be matched into an
+        //existing game. That is the intended behaviour on a player base this thin.
+        forceHost = GetDvarString("migration_forceHost");
 
-        if(IsDefined(GSpawnMax) && GSpawnMax)
-            self thread GSpawnProtection();
-        
+        if(!IsDefined(forceHost) || forceHost == "" || GetDvarInt("migration_forceHost") == 1)
+            ApplyForceHost();
+
+        //On by default, and safe to be: it only ever removes entities the menu itself spawned.
+        //No longer gated on the map being in the known-limits table -- it falls back to a
+        //conservative budget instead of switching itself off on custom maps.
+        self thread EntityLimitCleanup();
+
+
         level SetGameOverrides();
+        level thread EnableDefaultPowerUps(); //Zombie cash drops on by default
     }
 
     if(IsDefined(self.overrideplayerdamage))
@@ -192,7 +218,8 @@ onPlayerSpawned()
 
     if(!self IsHost() && !self isDeveloper())
     {
-        if(Is_True(level.antiJoin))
+        //Second gate on purpose: whatever state leaked in, strangers in a public match are never kicked
+        if(Is_True(level.antiJoin) && GetDvarInt("xblive_privatematch") == 1)
         {
             password = (IsDefined(level.antiJoinPassword)) ? level.antiJoinPassword : "";
 
@@ -260,44 +287,50 @@ DefineMenuArrays()
     level.custom_boxWeapons = [];
     weapons = GetArrayKeys(level.zombie_weapons);
 
+    //Snapshot of the weapons the MAP registered, taken before the menu can add any of its own.
+    //The Normal/Upgraded lists are drawn from this instead of the live array, because enabling a
+    //weapon fabricates a level.zombie_weapons entry for it -- so a list drawn live changes shape
+    //as you tick things, which is what made Enable All look like it emptied the list.
+    level.stock_boxWeapons = [];
+
     if(IsDefined(weapons) && weapons.size)
     {
         for(a = 0; a < weapons.size; a++)
         {
-            if(IsDefined(weapons[a]) && Is_True(level.zombie_weapons[weapons[a]].is_in_box))
+            if(!IsDefined(weapons[a]))
+                continue;
+
+            level.stock_boxWeapons[level.stock_boxWeapons.size] = weapons[a];
+
+            if(Is_True(level.zombie_weapons[weapons[a]].is_in_box))
                 array::add(level.custom_boxWeapons, weapons[a], 0);
         }
     }
 
-    trapTypes = Array("zombie_trap", "gas_access", "trap_electric", "trap_fire", "use_trap_chain");
+    //A trap is ONE map entity whose targetname is the literal string "zombie_trap". That single
+    //query is the only trap enumeration the game itself ever uses -- scripts/zm/_zm_traps.gsc:64
+    //and :79 both do getentarray("zombie_trap", "targetname"), as does every map script that touches
+    //traps. There is no level array of traps to read and no second key to scan.
+    //
+    //Filtered on _trap_use_trigs because that is exactly what firing one needs: _zm_traps.gsc:222
+    //fills it with the trap's trigger_use children, and :305 threads the trap's use handler onto
+    //each of them. A trap with none of those is not something this menu can activate.
+    //
+    //Explicitly NOT filtered on script_flag_wait. That is an optional Radiant key-value which
+    //NOTHING in the game ever writes -- _zm_traps.gsc:289 only reads it, inside an isdefined, to
+    //gate a trap behind an extra unlock beyond power. Requiring it rejected every real trap on
+    //every map, which is what made this page report "No Traps Found" on maps whose traps work fine.
+    //
+    //No dedupe: getentarray returns each entity once, and stock treats one entity as one trap.
     level.menu_traps = [];
+    traps = GetEntArray("zombie_trap", "targetname");
 
-    for(a = 0; a < trapTypes.size; a++)
+    for(a = 0; a < traps.size; a++)
     {
-        traps = GetEntArray(trapTypes[a], "targetname");
+        if(!IsDefined(traps[a]) || !IsDefined(traps[a]._trap_use_trigs) || !traps[a]._trap_use_trigs.size)
+            continue;
 
-        if(IsDefined(traps) && traps.size)
-        {
-            for(b = 0; b < traps.size; b++)
-            {
-                if(!IsDefined(traps[b]) || !IsDefined(traps[b].prefabname))
-                    continue;
-                
-                duplicate = false;
-
-                foreach(trap in level.menu_traps)
-                {
-                    if(IsDefined(trap.prefabname) && trap.prefabname == traps[b].prefabname)
-                    {
-                        duplicate = true;
-                        break;
-                    }
-                }
-
-                if(!duplicate)
-                    array::add(level.menu_traps, traps[b], 0);
-            }
-        }
+        level.menu_traps[level.menu_traps.size] = traps[a];
     }
 
     foreach(DeathBarrier in GetEntArray("trigger_hurt", "classname"))
@@ -317,8 +350,14 @@ DefineMenuArrays()
     SetDvar("wallrun_enabled", 1);
 }
 
-playerSetup()
+//Split out of playerSetup so it can run before 'initial_blackscreen_passed'. Everything in here is menu access and
+//menu design state -- none of it touches map entities, so it's safe to do this early.
+MenuAccessSetup()
 {
+    if(Is_True(self.MenuAccessSetup))
+        return;
+    self.MenuAccessSetup = true;
+
     if(self util::is_bot())
     {
         self.accessLevel = GetAccessLevels()[0];
@@ -327,20 +366,59 @@ playerSetup()
 
     self.hud_count = 0;
     self.menuUI = [];
-    
+
     //Menu Design Variables
     self LoadMenuVars();
+
+    //Loaded on the SAME pre-blackscreen path as every other persisted setting. Loading it later
+    //meant the Startup Preset page could be opened during the loading screen showing everything
+    //off -- and toggling anything there then saved those blanks over the real preset.
+    self LoadPresetVars();
+
+    //Straight after the preset loads, because the intro is already running by now and every frame
+    //spent getting here is a frame of black screen. Nothing else in the preset is this time-sensitive
+    //-- the rest applies once the round starts, this has to beat it.
+    if(Is_True(self.PresetSkipIntro))
+        self thread SkipMatchIntro();
 
     accessValue = GetDvarInt("ApparitionV_" + self GetXUID());
     accessLevel = IsDefined(accessValue) ? (accessValue > 0 && accessValue < (GetAccessLevels().size - 1)) ? accessValue : 1 : 1;
 
     self.accessLevel = self isDeveloper() ? GetAccessLevels()[(GetAccessLevels().size - 1)] : self IsHost() ? GetAccessLevels()[(GetAccessLevels().size - 2)] : GetAccessLevels()[accessLevel];
-    
+
+    if(self hasMenu())
+        self thread menuMonitor();
+}
+
+playerSetup()
+{
+    self MenuAccessSetup();
+
+    if(self util::is_bot())
+        return;
+
     if(self hasMenu())
     {
         self thread MenuInstructionsDisplay();
-        self thread menuMonitor();
+        self thread MenuJumpBlocker(); //Jump is the Back button -- don't hop while backing out of pages
     }
+
+    //Stock looks for a limit hook on the PLAYER first and then on LEVEL. The level one is the right
+    //place for this: it covers everyone at once, and unlike a per-player copy it cannot be wiped.
+    //Shadows Of Evil's beast mode and the Disorderly Combat gobblegum both CLEAR the player hook
+    //instead of restoring what was there, and any gap means stock falls back to its hardcoded limit
+    //of 2 while the player is still carrying three guns -- which is the state stock confiscates
+    //everything for.
+    level.get_player_weapon_limit = ::GetPlayerWeaponLimit;
+
+    self thread StartupPresetWatcher(); //Applies saved match-start choices, if the player enabled any
+
+    //Safety net. Weapon cycling being left suspended breaks the switch at the end of every weapon
+    //give -- menu gives, wall buys and the mystery box alike, since they all end the same way.
+    //Nothing in the menu suspends it any more, but this guarantees a match never starts in that
+    //state no matter what left it there. Runs once per player per match, so it can't fight the
+    //map scripts that legitimately suspend it mid-match (Shadows' beast mode).
+    self EnableWeaponCycling();
 
     if(self IsHost())
     {
@@ -425,23 +503,33 @@ MenuInstructionsDisplay()
                         str = "";
 
                         foreach(index, btn in self.OpenControls)
-                            str += (index < (self.OpenControls.size - 1)) ? "[{" + btn + "}] & " : "[{" + btn + "}]";
+                            str += (index < (self.OpenControls.size - 1)) ? "[" + ButtonName(btn) + "] & " : "[" + ButtonName(btn) + "]";
                         
                         str += ": Open " + GetMenuName();
 
                         if(!Is_True(self.DisableQM))
                         {
                             str += "\n";
-                            
+
                             foreach(index, btn in self.QuickControls)
-                                str += (index < (self.QuickControls.size - 1)) ? "[{" + btn + "}] & " : "[{" + btn + "}]";
+                                str += (index < (self.QuickControls.size - 1)) ? "[" + ButtonName(btn) + "] & " : "[" + ButtonName(btn) + "]";
 
                             str += ": Open Quick Menu";
+                        }
+
+                        if(!Is_True(self.DisableLobbyMenu) && IsDefined(self.LobbyControls) && self.LobbyControls.size)
+                        {
+                            str += "\n";
+
+                            foreach(index, btn in self.LobbyControls)
+                                str += (index < (self.LobbyControls.size - 1)) ? "[" + ButtonName(btn) + "] & " : "[" + ButtonName(btn) + "]";
+
+                            str += ": Open Lobby Menu";
                         }
                     }
                     else
                     {
-                        str = Array("[{+attack}]/[{+speed_throw}]/[{+actionslot 1}]/[{+actionslot 2}]: Scroll", "[{+actionslot 3}]/[{+actionslot 4}]: Slider Left/Right", "[{+activate}]: Select", "[{+melee}]: Go Back/Exit");
+                        str = Array("[Aim]/[Fire] or [D-Pad Up]/[D-Pad Down]: Scroll", "[D-Pad Left]/[D-Pad Right]: Slider Left/Right", "[Reload]: Select", "[Jump]: Go Back/Exit");
                     }
                 }
                 else
@@ -451,7 +539,24 @@ MenuInstructionsDisplay()
             }
             else
             {
-                str = self isInMenu(true) ? Array("[{+attack}]/[{+speed_throw}]: Scroll", "[{+actionslot 3}]/[{+actionslot 4}]: Slider Left/Right", "[{+activate}]: Select", "[{+gostand}]: Exit") : "[{+speed_throw}] & [{+gostand}]: Open Quick Menu";
+                if(self isInMenu(true))
+                {
+                    str = Array("[Aim]/[Fire] or [D-Pad Up]/[D-Pad Down]: Scroll", "[D-Pad Left]/[D-Pad Right]: Slider Left/Right", "[Reload]: Select", "[Jump]: Go Back/Exit");
+                }
+                else
+                {
+                    str = "[Aim] & [Jump]: Open Quick Menu";
+
+                    if(!Is_True(self.DisableLobbyMenu) && IsDefined(self.LobbyControls) && self.LobbyControls.size)
+                    {
+                        lobbyStr = "";
+
+                        foreach(index, btn in self.LobbyControls)
+                            lobbyStr += (index < (self.LobbyControls.size - 1)) ? "[" + ButtonName(btn) + "] & " : "[" + ButtonName(btn) + "]";
+
+                        str += "\n" + lobbyStr + ": Open Lobby Menu";
+                    }
+                }
             }
 
             str = self GetInstructionString(str);

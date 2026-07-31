@@ -13,6 +13,24 @@ GetAISpawnLocation()
         case "Self":
             return self.origin + (0, 0, 10);
 
+        //The slider has offered this since it was written and nothing ever implemented it, so it fell
+        //through to default and behaved exactly like leaving the setting alone.
+        //
+        //A random SPAWNER origin rather than a random point in space. These are authored positions
+        //the AI can always path out of; an arbitrary coordinate drops zombies inside geometry where
+        //they stand still forever, which reads as a broken spawner and leaves actors on the map that
+        //nothing can clear.
+        case "Random":
+            if(!IsDefined(level.zombie_spawners) || !level.zombie_spawners.size)
+                return;
+
+            spawnPoint = array::random(level.zombie_spawners);
+
+            if(!IsDefined(spawnPoint))
+                return;
+
+            return spawnPoint.origin;
+
         default:
             return;
     }
@@ -41,13 +59,26 @@ ServerSpawnZombie(target)
 
     spawner = IsDefined(level.fn_custom_zombie_spawner_selection) ? [[ level.fn_custom_zombie_spawner_selection ]]() : Is_True(level.use_multiple_spawns) ? (IsDefined(level.spawner_int) && (IsDefined(level.zombie_spawn[level.spawner_int].size) && level.zombie_spawn[level.spawner_int].size)) ? array::random(level.zombie_spawn[level.spawner_int]) : array::random(level.zombie_spawners) : array::random(level.zombie_spawners);
     zombie = zombie_utility::spawn_zombie(spawner);
-
     if(IsDefined(zombie) && IsDefined(target) && IsVec(target))
     {
-        zombie endon("death");
-
+        //NO endon here, deliberately. A GSC call does not create a thread, so "zombie endon(death)"
+        //registered on the CALLER's thread and killed it the moment that zombie died -- taking every
+        //line after the call with it. Controllable Zombie died on its own documented exit path and
+        //never ran its restore, leaving the player invisible, frozen, weaponless and with the menu
+        //disabled for the rest of the match. Boss Wave stacked one per wave and stopped cleaning up
+        //after its first kill.
+        //
+        //Each zombie dereference below is guarded individually instead, which is what the endon was
+        //standing in for.
         wait 0.1;
+
+        if(!IsDefined(zombie))
+            return zombie;
+
         zombie StopAnimScripted(0);
+
+        if(!IsDefined(zombie))
+            return zombie;
 
         linker = Spawn("script_origin", zombie.origin);
         linker.origin = zombie.origin;
@@ -56,15 +87,24 @@ ServerSpawnZombie(target)
         zombie LinkTo(linker);
         linker MoveTo(target, 0.01);
 
+        //Safe with a dead zombie -- movedone fires on the linker, not the actor
         linker waittill("movedone");
 
-        zombie Unlink();
+        if(IsDefined(zombie))
+            zombie Unlink();
+
+        //Unconditional. The linker is ours and must never outlive this function, whatever happened
+        //to the zombie -- an orphaned script_origin is invisible to Entity Limit Cleanup, which only
+        //enumerates script_model.
         linker Delete();
 
-        zombie.completed_emerging_into_playable_area = 1;
-        zombie.find_flesh_struct_string = "find_flesh";
-        zombie.ai_state = "find_flesh";
-        zombie notify("zombie_custom_think_done", "find_flesh");
+        if(IsDefined(zombie))
+        {
+            zombie.completed_emerging_into_playable_area = 1;
+            zombie.find_flesh_struct_string = "find_flesh";
+            zombie.ai_state = "find_flesh";
+            zombie notify("zombie_custom_think_done", "find_flesh");
+        }
     }
 
     return zombie;

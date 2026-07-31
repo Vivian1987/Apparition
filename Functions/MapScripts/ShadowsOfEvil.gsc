@@ -4,6 +4,10 @@ PopulateSOEScripts(menu)
     {
         case "Shadows Of Evil Scripts":
             self addMenu(menu);
+                self addOpt("Craftables", ::newMenu, "Zombie Craftables"); //Craftables live with the map they belong to
+                self addOptBool(IsMapEasterEggComplete(), "Complete Easter Egg", ::CompleteMapEasterEgg);
+                self addOpt("Easter Egg Steps", ::newMenu, "Easter Egg Steps"); //Run one stage at a time instead of the whole quest
+                self addOpt("");
                 self addOpt("Beast Mode", ::newMenu, "Beast Mode");
                 self addOpt("Fumigator", ::newMenu, "SOE Fumigator");
                 self addOpt("Smashables", ::newMenu, "SOE Smashables");

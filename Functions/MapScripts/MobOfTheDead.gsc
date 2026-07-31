@@ -4,6 +4,10 @@ PopulateMOTDScripts(menu)
     {
         case "Mob Of The Dead Scripts":
             self addMenu(menu);
+                self addOpt("Craftables", ::newMenu, "Zombie Craftables"); //Craftables live with the map they belong to
+                self addOptBool(IsMapEasterEggComplete(), "Complete Easter Egg", ::CompleteMapEasterEgg);
+                self addOpt("Easter Egg Steps", ::newMenu, "Easter Egg Steps"); //Run one stage at a time instead of the whole quest
+                self addOpt("");
                 self addOptBool((level.soul_catchers_charged >= level.soul_catchers.size), "Feed Devil Dogs", ::FeedDevilDogs);
                 self addOpt("Power Generators", ::newMenu, "MOTD Power Generators");
                 self addOpt("Modify After Life Lives", ::newMenu, "Modify After Life Lives");

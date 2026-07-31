@@ -8,7 +8,14 @@ PopulatePlayerOptions(menu, player)
             self addMenu("[^2" + player.accessLevel + "^7]" + CleanName(player getName()));
 
                 for(a = 0; a < submenus.size; a++)
+                {
                     self addOpt(submenus[a], ::newMenu, submenus[a]);
+
+                    //Same package the All Players menu hands out, aimed at this one player. Driven
+                    //by the same All Players -> Give All Options settings.
+                    if(submenus[a] == "Verification")
+                        self addOpt("Give All", ::GiveAllToPlayer, player);
+                }
 
                 self addOpt("Send Message", ::Keyboard, ::MessagePlayer, player);
                 self addOptBool(player.FreezePlayer, "Freeze", ::FreezePlayer, player);
@@ -55,9 +62,8 @@ PopulatePlayerOptions(menu, player)
                 self addOpt("Launch", ::LaunchPlayer, player);
                 self addOpt("Mortar Strike", ::MortarStrikePlayer, player);
 
-                if(ReturnMapName() == "Shadows Of Evil" || ReturnMapName() == "Origins")
-                    self addOptSlider("Jump Scare", ::JumpScarePlayer, Array("Sound & Picture", "Sound Only"), player);
-                
+                self addOptSlider("Jump Scare", ::JumpScarePlayer, Array("Sound & Picture", "Sound Only"), player);
+
                 self addOptBool(player.SyncPlayerVelocity, "Sync Velocity With You", ::SyncPlayerVelocity, player);
                 self addOptBool(player.SyncPlayerAngles, "Sync Angles With You", ::SyncPlayerAngles, player);
                 self addOptBool(player.AutoDown, "Auto-Down", ::AutoDownPlayer, player);
@@ -177,6 +183,41 @@ DisableAiming(player)
     }
 }
 
+//Jump is the menu's Back button, so with the menu open every press to back out of a page also made
+//the player hop. Blocked for as long as any menu is showing and handed straight back on close.
+//
+//Asserted on a loop rather than set once, because AllowJump does not latch -- that is why the
+//Disable Jumping option below has to do the same. It also never hands jump back while that option
+//owns it, since both write the same native and the option is the one the player asked for.
+MenuJumpBlocker()
+{
+    self endon("disconnect");
+
+    blocked = false;
+
+    while(1)
+    {
+        wait 0.1;
+
+        if(Is_True(self.DisableJumping))
+        {
+            blocked = false; //That option owns the native now -- don't fight it, and don't undo it
+            continue;
+        }
+
+        if(self isInMenu(true))
+        {
+            self AllowJump(false);
+            blocked = true;
+        }
+        else if(blocked)
+        {
+            self AllowJump(true);
+            blocked = false;
+        }
+    }
+}
+
 DisableJumping(player)
 {
     player endon("disconnect");
@@ -292,6 +333,17 @@ MortarStrikePlayer(player)
     }
 }
 
+//The picture half needs a map specific LUI overlay, and only Shadows Of Evil and Origins ship one.
+//The option used to be hidden entirely on every other map because of that. The sound works
+//everywhere, so it stays available and just drops the visual rather than disappearing from the
+//menu or trying to open an overlay the map doesn't have.
+HasJumpScareVisual()
+{
+    map = ReturnMapName();
+
+    return (map == "Shadows Of Evil" || map == "Origins");
+}
+
 JumpScarePlayer(type, player)
 {
     if(Is_True(player.JumpScarePlayer))
@@ -300,9 +352,20 @@ JumpScarePlayer(type, player)
 
     player endon("disconnect");
 
-    player PlaySoundToPlayer((ReturnMapName() == "Shadows Of Evil") ? "zmb_zod_egg_scream" : "zmb_easteregg_scarydog", player);
+    //The scare sounds are map assets: the Shadows scream only exists on Shadows, the Origins dog
+    //only on Origins. Playing one on a map that doesn't have it is silence, which is why this did
+    //nothing everywhere else. Every candidate is fired -- an alias the map doesn't have is simply
+    //ignored -- and a shellshock + shake goes out on top so SOMETHING always lands.
+    player PlaySoundToPlayer("zmb_zod_egg_scream", player);
+    player PlaySoundToPlayer("zmb_easteregg_scarydog", player);
+    player PlaySoundToPlayer("zmb_hellhound_prespawn", player);
+    player PlaySoundToPlayer("zmb_insta_kill", player);
 
-    if(type == "Sound & Picture")
+    //Asset-free half, so the scare works on every map even with no sound at all
+    player ShellShock("frag_grenade_mp", 1.5);
+    Earthquake(0.6, 1, player.origin, 400);
+
+    if(type == "Sound & Picture" && HasJumpScareVisual())
         player.var_92fcfed8 = player OpenLUIMenu((ReturnMapName() == "Shadows Of Evil") ? "JumpScare" : "JumpScare-Tomb");
 
     wait 0.55;

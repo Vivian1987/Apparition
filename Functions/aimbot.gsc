@@ -22,6 +22,11 @@ PopulateAimbotMenu(menu, player)
                 player.SmoothSnaps = 5;
             
             self addMenu(menu);
+                //Sets the aimbot up as recoil compensation and switches it on. Every row below stays
+                //live afterwards, so the pull can be tuned from here -- Smooth Snaps is the dial that
+                //matters most, and HIGHER is gentler.
+                self addOptBool(player.NoRecoilAssist, "No Recoil (Experimental)", ::NoRecoilAssist, player);
+                self addOpt("");
                 self addOptBool(player.Aimbot, "Aimbot", ::Aimbot, player);
                 self addOptSlider("Type", ::AimbotType, Array("Snap", "Smooth Snap", "Silent"), player);
                 self addOptSlider("Tag", ::AimBoneTag, Array("j_head", "j_neck", "j_spine4", "j_spinelower", "j_mainroot", "pelvis", "tag_body", "j_ankle_le", "j_ankle_ri"), player);
@@ -112,6 +117,21 @@ Aimbot(player)
                         player SetPlayerAngles((AngleNormalize180(viewAngles[0] + smoothangles[0]), AngleNormalize180(viewAngles[1] + smoothangles[1]), 0));
                         player.snapsRemaining--;
                     }
+                    else if(Is_True(player.NoRecoilAssist))
+                    {
+                        //No Recoil never hard-locks. Once the initial ease-in is done it keeps
+                        //applying the SAME fractional pull forever, which cancels the gun climbing
+                        //off target without ever pinning the crosshair to the zombie. The hard lock
+                        //below is what makes the aimbot read as an aimbot; this is the difference
+                        //between recoil compensation and aiming for you.
+                        viewAngles = player GetPlayerAngles();
+                        wanted = VectorToAngles(origin - player GetEye());
+
+                        pull = (AngleNormalize180(wanted[0] - viewAngles[0]), AngleNormalize180(wanted[1] - viewAngles[1]), 0);
+                        pull /= player.SmoothSnaps;
+
+                        player SetPlayerAngles((AngleNormalize180(viewAngles[0] + pull[0]), AngleNormalize180(viewAngles[1] + pull[1]), 0));
+                    }
                     else
                     {
                         player SetPlayerAngles(VectorToAngles(origin - player GetEye())); //After it has finished the smooth snap to the target, it will stay locked on
@@ -155,6 +175,52 @@ SetSmoothSnaps(snaps, player)
     player.SmoothSnaps = snaps;
 }
 
+//No Recoil is not a separate system -- it is the aimbot put into its most restrained configuration.
+//Recoil is the gun walking off target while you hold fire, so cancelling it means easing back onto
+//the BODY of the thing you are already shooting, only while you are shooting, only at what you can
+//actually see, and never snapping. Everything it sets below stays adjustable in this same menu, so
+//the numbers are a starting point rather than a fixed behaviour.
+//
+//Defaults chosen to read as a steady gun rather than as assistance:
+//  Smooth Snap        never an instant snap -- an instant one is unmistakable
+//  j_spine4           centre mass, not the head
+//  Firing             inert unless the trigger is down, so free aim is untouched
+//  Visible            no pulling toward zombies through walls
+//  In Playable Area   ignores zombies still spawning in
+//  Auto-Fire OFF      it corrects aim, it never shoots for you
+//  400 units          close quarters, where recoil actually costs you the shot
+//  12 smooth snaps    a high number is a GENTLER pull -- the correction is divided by it
+//NOTE ON THE NAME: "NoRecoil" is already taken by the Perfect Accuracy option in
+//Functions/basic.gsc, which zeroes bullet spread. That is a different feature and both must exist,
+//so this one is NoRecoilAssist. Two functions sharing a name in one compiled script is a coin toss
+//over which a :: reference binds to, and it compiles clean either way.
+NoRecoilAssist(player)
+{
+    player.NoRecoilAssist = BoolVar(player.NoRecoilAssist);
+
+    if(!Is_True(player.NoRecoilAssist))
+    {
+        if(Is_True(player.Aimbot))
+            player thread Aimbot(player); //Toggles the aimbot loop back off
+
+        return;
+    }
+
+    player.AimbotType = "Smooth Snap";
+    player.AimBoneTag = "j_spine4";
+    player.AimbotKey = "Firing";
+    player.AimbotVisibilityRequirement = "Visible";
+    player.PlayableAreaCheck = true;
+    player.AutoFire = false;
+    player.MenuOpenCheck = true;
+    player.AimbotDistanceCheck = true;
+    player.AimbotDistance = 400;
+    player.SmoothSnaps = 12;
+
+    if(!Is_True(player.Aimbot))
+        player thread Aimbot(player);
+}
+
 GetClosestTarget()
 {
     zombies = GetAITeamArray(level.zombie_team);
@@ -177,7 +243,13 @@ GetClosestTarget()
         if(Is_True(self.PlayableAreaCheck) && zombies[a].archetype == "zombie" && !zm_behavior::inplayablearea(zombies[a]))
             continue;
         
-        if(zombies[a].archetype == "zombie" && !Is_True(zombies[a].zombie_think_done) || zombies[a].archetype != "zombie" && Is_True(zombies[a].ignoreme))
+        //Skip only what is positively known not to be a target. This used to require
+        //zombie_think_done, which is set in exactly one place in the whole tree -- on zombies the
+        //menu's OWN spawner creates (Functions/aispawner.gsc:2397). Ordinary round zombies never
+        //have it, so every real zombie failed the check, this returned undefined every time, and
+        //the aimbot silently did nothing at all. The Visible / Damageable / In Playable Area
+        //options above are the readiness filters that actually belong here.
+        if(Is_True(zombies[a].ignoreme))
             continue;
         
         if(!IsDefined(enemy))

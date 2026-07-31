@@ -7,10 +7,23 @@ PopulateMenuCustomization(menu)
                 self addOpt("Menu Credits", ::MenuCredits);
                 self addOpt("Open Controls", ::newMenu, "Open Controls");
                 self addOpt("Width Editor", ::MenuWidthEditor);
+                self addOpt("Length Editor", ::MenuLengthEditor);
                 self addOpt("Reposition Menu", ::RepositionMenu);
+                self addOpt("Reset Position & Size", ::ResetMenuPosition);
                 self addOpt("Menu Instructions", ::newMenu, "Menu Instructions");
                 self addOpt("Main Design Color", ::newMenu, "Main Design Color");
                 self addOpt("Menu Preferences", ::newMenu, "Menu Preferences");
+                self addOpt("Quick Menu Preferences", ::newMenu, "Quick Menu Preferences");
+            break;
+
+        //Everything Quick Menu related in one place instead of scattered through Menu Preferences
+        case "Quick Menu Preferences":
+            self addMenu(menu);
+                self addOptBool(self.DisableQM, "Disable Quick Menu", ::DisableQuickMenu);
+                self addOptBool(self.SolidQuickMenu, "Solid Background", ::SolidQuickMenu); //Off = clear view
+                self addOpt("Reset Position", ::ResetQuickMenuPosition);
+                self addOpt("");
+                self addOpt("Reposition It From Inside The Quick Menu");
             break;
         
         case "Open Controls":
@@ -21,10 +34,10 @@ PopulateMenuCustomization(menu)
                 self.OpenControlType = GetMenuName();
             
             buttons = Array("+actionslot 1", "+actionslot 2", "+actionslot 3", "+actionslot 4", "+melee", "+speed_throw", "+attack", "+breath_sprint", "+activate", "+frag", "+smoke", "+stance", "+gostand");
-            type = (self.OpenControlType == GetMenuName()) ? self.OpenControls : self.QuickControls;
+            type = GetControlsArray(self.OpenControlType);
 
             self addMenu(menu);
-                self addOptSlider("Menu", ::OpenControlType, Array(GetMenuName(), "Quick Menu"));
+                self addOptSlider("Menu", ::OpenControlType, Array(GetMenuName(), "Quick Menu", "Lobby Menu"));
                 self addOptIncSlider("Bind Slot", ::OpenControlIndex, 1, 1, 3, 1); //If you want to allow more buttons to be chosen, change the '3' to whatever number you want.
                 self addOpt("");
 
@@ -32,7 +45,7 @@ PopulateMenuCustomization(menu)
                     self addOptBool(!IsDefined(type[(self.OpenControlIndex - 1)]), "None", ::SetOpenButtons, self.OpenControlType, "None");
 
                 foreach(button in buttons)
-                    self addOptBool((IsDefined(type[(self.OpenControlIndex - 1)]) && type[(self.OpenControlIndex - 1)] == button), "[{" + button + "}]", ::SetOpenButtons, self.OpenControlType, button);
+                    self addOptBool((IsDefined(type[(self.OpenControlIndex - 1)]) && type[(self.OpenControlIndex - 1)] == button), "[" + ButtonName(button) + "]", ::SetOpenButtons, self.OpenControlType, button);
             break;
         
         case "Menu Instructions":
@@ -59,9 +72,11 @@ PopulateMenuCustomization(menu)
                 self addOptSlider("Design", ::MenuDesign, Array(GetMenuName(), "Classic", "Native", "AIO", "Basic"));
                 self addOptSlider("Bool Display", ::BoolDisplay, Array("Boxes", "Text", "Text Color"));
                 self addOptSlider("Bool Box Location", ::BoolLocation, Array("Right", "Left"));
-                self addOptIncSlider("Scroll Animation Time (ms)", ::ScrollAnimationTime, 10, Int(self.ScrollAnimationTime * 100), 25, 1);
-                self addOptBool(self.QuickExit, "Quick Exit [ Hold [{+melee}] ]", ::QuickExit);
-                self addOptBool(self.DisableQM, "Disable Quick Menu", ::DisableQuickMenu);
+                self addOptSlider("Text Size", ::MenuTextSize, Array("Large", "Normal", "Small"));
+                self addOptIncSlider("Scrolling Speed", ::ScrollAnimationTime, 1, Int(self.ScrollAnimationTime * 100), 25, 1); //Lower = Faster
+                self addOptBool(self.QuickExit, "Quick Exit [ Hold Jump ]", ::QuickExit);
+                self addOptBool(self.DisableLobbyMenu, "Disable Lobby Menu", ::DisableLobbyMenu);
+                self addOptBool(self.AllowGameInputsInMenu, "Allow Game Inputs In Menu", ::AllowGameInputsInMenu); //On (default): controls untouched -- scroll with the gamepad for zero game input. Off = weapon lowered + inputs blocked
                 self addOptBool(self.SpotlightCursor, "Spotlight Cursor", ::SpotlightCursor);
                 self addOptBool(self.ColoredCursor, "Colored Cursor", ::ColoredCursor);
                 self addOptBool(self.LargeCursor, "Large Cursor", ::LargeCursor);
@@ -266,18 +281,29 @@ RepositionMenu()
     self endon("disconnect");
     
     self SoftLockMenu(122, true);
-    self.menuUI["reposition"] = self createText("default", 1, 5, "[{+actionslot 1}] - Move Up\n[{+actionslot 2}] - Move Down\n[{+actionslot 3}] - Move Left\n[{+actionslot 4}] - Move Right\n[{+frag}] - Increase Offset\n[{+smoke}] - Decrease Offset\n[{+melee}] - Exit", "LEFT", (self.menuX + 4), (self.menuUI["background"].y + 22), 1, (1, 1, 1));
+    self.menuUI["reposition"] = self createText("default", 1, 5, "[Action Slot 1] - Move Up\n[Action Slot 2] - Move Down\n[Action Slot 3] - Move Left\n[Action Slot 4] - Move Right\n[Grenade] - Increase Offset\n[Tactical] - Decrease Offset\n[Jump] - Exit", "LEFT", (self.menuX + 4), (self.menuUI["background"].y + 22), 1, (1, 1, 1));
     
     offset = 1;
     offsetY = (self.menuUI["reposition"].y + (CorrectNL_BGHeight(self.menuUI["reposition"].text)) - 10);
     self.menuUI["offset"] = self createText("default", 1, 5, "Offset Value: ", "LEFT", (self.menuX + 4), offsetY, 1, (1, 1, 1));
     self.menuUI["offsetValue"] = self createText("default", 1, 5, offset, "LEFT", (self.menuUI["offset"].x + (self.menuUI["offset"] GetTextWidth3arc(self, 4) - 7)), offsetY, 1, (0, 1, 0));
     
+    held = 0;
+
     while(self isInMenu(true))
     {
-        if(self ActionSlotOneButtonPressed() || self ActionSlotTwoButtonPressed())
+        moving = false;
+
+        //Both-keys guard, the same one base.gsc uses for these buttons on sliders. Without it a frame
+        //where the game reports BOTH of a pair as pressed silently picked one direction, so a held
+        //press could fight itself and crawl instead of moving.
+        if(self ActionSlotOneButtonPressed() && !self ActionSlotTwoButtonPressed() || self ActionSlotTwoButtonPressed() && !self ActionSlotOneButtonPressed())
         {
-            incValue = self ActionSlotTwoButtonPressed() ? offset : (offset * -1);
+            moving = true;
+            held++;
+            step = RepositionStep(offset, held);
+
+            incValue = self ActionSlotTwoButtonPressed() ? step : (step * -1);
             
             foreach(key in GetArrayKeys(self.menuUI))
             {
@@ -289,20 +315,29 @@ RepositionMenu()
                     for(a = 0; a < self.menuUI[key].size; a++)
                     {
                         if(IsDefined(self.menuUI[key][a]))
-                            self.menuUI[key][a].y += incValue;
+                            self.menuUI[key][a] MoveHudElement(0, incValue);
                     }
                 }
                 else
                 {
-                    self.menuUI[key].y += incValue;
+                    self.menuUI[key] MoveHudElement(0, incValue);
                 }
             }
             
-            self.menuY += incValue;
+            //The Quick Menu keeps its OWN position. Sharing menuY is why moving the main menu
+            //dragged the Quick Menu down with it.
+            if(self isInQuickMenu())
+                self.QuickMenuY += incValue;
+            else
+                self.menuY += incValue;
         }
-        else if(self ActionSlotThreeButtonPressed() || self ActionSlotFourButtonPressed())
+        else if(self ActionSlotThreeButtonPressed() && !self ActionSlotFourButtonPressed() || self ActionSlotFourButtonPressed() && !self ActionSlotThreeButtonPressed())
         {
-            incValue = self ActionSlotFourButtonPressed() ? offset : (offset * -1);
+            moving = true;
+            held++;
+            step = RepositionStep(offset, held);
+
+            incValue = self ActionSlotFourButtonPressed() ? step : (step * -1);
             
             foreach(key in GetArrayKeys(self.menuUI))
             {
@@ -314,16 +349,19 @@ RepositionMenu()
                     for(a = 0; a < self.menuUI[key].size; a++)
                     {
                         if(IsDefined(self.menuUI[key][a]))
-                            self.menuUI[key][a].x += incValue;
+                            self.menuUI[key][a] MoveHudElement(incValue, 0);
                     }
                 }
                 else
                 {
-                    self.menuUI[key].x += incValue;
+                    self.menuUI[key] MoveHudElement(incValue, 0);
                 }
             }
             
-            self.menuX += incValue;
+            if(self isInQuickMenu())
+                self.QuickMenuX += incValue;
+            else
+                self.menuX += incValue;
         }
         else if(self SecondaryOffhandButtonPressed())
         {
@@ -337,20 +375,110 @@ RepositionMenu()
         {
             if(offset < 10)
                 offset++;
-            
+
             self.menuUI["offsetValue"] SetValue(offset);
             wait 0.1;
         }
-        else if(self MeleeButtonPressed())
+        else if(self JumpButtonPressed())
         {
             break;
         }
-        
+
+        //Releasing the direction drops back to single steps, so a tap is always precise
+        if(!moving)
+            held = 0;
+
         wait 0.025;
     }
-    
+
     self SoftUnlockMenu();
     self SaveMenuTheme();
+}
+
+//Hold-to-move acceleration. A tap moves one offset so fine positioning still works, and holding a
+//direction ramps up -- at 0.025s a tick, dragging the menu across the screen at a flat one step
+//per tick took the better part of a minute.
+RepositionStep(offset, held)
+{
+    if(held < 10) //First quarter second unchanged, for nudging
+        return offset;
+
+    if(held < 25)
+        return (offset * 3);
+
+    if(held < 45)
+        return (offset * 6);
+
+    return (offset * 12);
+}
+
+//Length editor -- how many option rows fit before the list starts scrolling. Width has always had
+//an editor; this is the other axis. Applied on exit rather than live, because changing the row
+//count means rebuilding the whole page and doing that on every keypress fights the key being held.
+MenuLengthEditor()
+{
+    self endon("disconnect");
+
+    if(!IsDefined(self.MenuLength))
+        self.MenuLength = 13;
+
+    self SoftLockMenu(80, true);
+
+    txtHud = Array("title", "menuName");
+
+    for(a = 0; a < txtHud.size; a++)
+    {
+        if(IsDefined(self.menuUI[txtHud[a]]))
+            self.menuUI[txtHud[a]] DestroyHud();
+    }
+
+    self.menuUI["editlength"] = self createText("default", 1, 5, "[Fire] - More Rows\n[Aim] - Fewer Rows\n[Jump] - Exit", "LEFT", (self.menuX + 4), (self.menuUI["background"].y + 25), 1, (1, 1, 1));
+
+    valueY = (self.menuUI["editlength"].y + CorrectNL_BGHeight(self.menuUI["editlength"].text));
+    self.menuUI["lengthLabel"] = self createText("default", 1, 5, "Rows: ", "LEFT", (self.menuX + 4), valueY, 1, (1, 1, 1));
+    //Padded PAST the label, not pulled back into it. The Width Editor's "- 7" is calibrated for its
+    //much longer "Offset Value: " label; on a short label like this the same maths lands the number
+    //on top of the text. GetTextWidth3arc also under-measures ":" and spaces, so this pads forward.
+    self.menuUI["lengthValue"] = self createText("default", 1, 5, self.MenuLength, "LEFT", (self.menuUI["lengthLabel"].x + self.menuUI["lengthLabel"] GetTextWidth3arc(self, 4) + 10), valueY, 1, (0, 1, 0));
+
+    min = 5;
+    max = 22; //Beyond this the list runs off the bottom of a 4:3 safe area
+
+    while(self isInMenu(true))
+    {
+        if(self AttackButtonPressed())
+        {
+            if(self.MenuLength < max)
+            {
+                self.MenuLength++;
+                self.menuUI["lengthValue"] SetValue(self.MenuLength);
+            }
+
+            wait 0.15;
+        }
+        else if(self AdsButtonPressed())
+        {
+            if(self.MenuLength > min)
+            {
+                self.MenuLength--;
+                self.menuUI["lengthValue"] SetValue(self.MenuLength);
+            }
+
+            wait 0.15;
+        }
+        else if(self JumpButtonPressed())
+        {
+            break;
+        }
+
+        wait 0.025;
+    }
+
+    self SoftUnlockMenu();
+    self SaveMenuTheme();
+
+    //Row count only takes effect on a rebuild, so do one
+    self RebuildMenu();
 }
 
 MenuWidthEditor()
@@ -367,7 +495,7 @@ MenuWidthEditor()
             self.menuUI[txtHud[a]] DestroyHud();
     }
     
-    self.menuUI["editwidth"] = self createText("default", 1, 5, "[{+attack}] - Increase Width\n[{+speed_throw}] - Decrease Width\n[{+actionslot 4}] - Increase Offset\n[{+actionslot 3}] - Decrease Offset\n[{+melee}] - Exit", "LEFT", self.menuX + 4, (self.menuUI["background"].y + 25), 1, (1, 1, 1));
+    self.menuUI["editwidth"] = self createText("default", 1, 5, "[Fire] - Increase Width\n[Aim] - Decrease Width\n[Action Slot 4] - Increase Offset\n[Action Slot 3] - Decrease Offset\n[Jump] - Exit", "LEFT", self.menuX + 4, (self.menuUI["background"].y + 25), 1, (1, 1, 1));
 
     offset = 1;
     offsetY = (self.menuUI["editwidth"].y + CorrectNL_BGHeight(self.menuUI["editwidth"].text));
@@ -435,7 +563,7 @@ MenuWidthEditor()
             self.menuUI["offsetValue"] SetValue(offset);
             wait 0.1;
         }
-        else if(self MeleeButtonPressed())
+        else if(self JumpButtonPressed())
         {
             break;
         }
@@ -552,7 +680,7 @@ RepositionMenuInstructions()
     self endon("disconnect");
     
     self SoftLockMenu(20, true);
-    self SetMenuInstructions(Array("[{+actionslot 1}] - Move Up", "[{+actionslot 2}] - Move Down", "[{+actionslot 3}] - Move Left", "[{+actionslot 4}] - Move Right", "[{+melee}] - Exit"));
+    self SetMenuInstructions(Array("[Action Slot 1] - Move Up", "[Action Slot 2] - Move Down", "[Action Slot 3] - Move Left", "[Action Slot 4] - Move Right", "[Jump] - Exit"));
 
     wait 0.1;
     self.RepositionMenuInstructions = true;
@@ -573,12 +701,12 @@ RepositionMenuInstructions()
                     for(a = 0; a < self.menuInstructionsUI[key].size; a++)
                     {
                         if(IsDefined(self.menuInstructionsUI[key][a]))
-                            self.menuInstructionsUI[key][a].y += incValue;
+                            self.menuInstructionsUI[key][a] MoveHudElement(0, incValue);
                     }
                 }
                 else
                 {
-                    self.menuInstructionsUI[key].y += incValue;
+                    self.menuInstructionsUI[key] MoveHudElement(0, incValue);
                 }
             }
             
@@ -598,18 +726,18 @@ RepositionMenuInstructions()
                     for(a = 0; a < self.menuInstructionsUI[key].size; a++)
                     {
                         if(IsDefined(self.menuInstructionsUI[key][a]))
-                            self.menuInstructionsUI[key][a].x += incValue;
+                            self.menuInstructionsUI[key][a] MoveHudElement(incValue, 0);
                     }
                 }
                 else
                 {
-                    self.menuInstructionsUI[key].x += incValue;
+                    self.menuInstructionsUI[key] MoveHudElement(incValue, 0);
                 }
             }
             
             self.instructionsX += incValue;
         }
-        else if(self MeleeButtonPressed())
+        else if(self JumpButtonPressed())
         {
             break;
         }
@@ -634,6 +762,12 @@ ResetMenuInstructions()
 DisableQuickMenu()
 {
     self.DisableQM = BoolVar(self.DisableQM);
+    self SaveMenuTheme();
+}
+
+DisableLobbyMenu()
+{
+    self.DisableLobbyMenu = BoolVar(self.DisableLobbyMenu);
     self SaveMenuTheme();
 }
 
@@ -699,29 +833,30 @@ MenuNoTarget()
 
 SaveMenuTheme()
 {
-    variables = Array("menuSaved", "menuX", "menuY", "instructionsX", "instructionsY", "MenuWidth", "DisableMenuInstructions", "AlternateInstructions", "DisableInstructionsBackground", "AdaptiveMenuInstructions", "MainTheme", "MenuDesign", "OpenControls", "QuickControls", "QuickExit", "BoolDisplay", "BoolLocation", "ScrollAnimationTime", "DisableQM", "SpotlightCursor", "ColoredCursor", "LargeCursor", "OptionCounter", "StealthUI", "MenuNoTarget");
-    values    = Array(1, self.menuX, self.menuY, self.instructionsX, self.instructionsY, self.MenuWidth, self.DisableMenuInstructions, self.AlternateInstructions, self.DisableInstructionsBackground, self.AdaptiveMenuInstructions, self.MainTheme, self.MenuDesign, self.OpenControls, self.QuickControls, self.QuickExit, self.BoolDisplay, self.BoolLocation, (self.ScrollAnimationTime * 100), self.DisableQM, self.SpotlightCursor, self.ColoredCursor, self.LargeCursor, self.OptionCounter, self.StealthUI, self.MenuNoTarget);
-    
+    variables = Array("menuSaved", "menuX2", "menuY2", "QuickMenuX", "QuickMenuY", "MenuLength", "instructionsX", "instructionsY", "MenuWidthV2", "DisableInstructionsV2", "AlternateInstructions", "DisableInstructionsBackground", "AdaptiveMenuInstructions", "MainTheme", "MenuDesign", "OpenControlsV2", "QuickControls", "LobbyControlsV2", "QuickExit", "BoolDisplay", "BoolLocation", "MenuTextSizeV2", "ScrollSpeedV5", "DisableQM", "DisableLobbyMenu", "AllowGameInputsV2", "SolidQuickMenu", "SpotlightCursor", "ColoredCursor", "LargeCursor", "OptionCounter", "StealthUI", "MenuNoTargetV2");
+    values    = Array(1, self.menuX, self.menuY, self.QuickMenuX, self.QuickMenuY, GetMaxOptions(), self.instructionsX, self.instructionsY, self.MenuWidth, self.DisableMenuInstructions, self.AlternateInstructions, self.DisableInstructionsBackground, self.AdaptiveMenuInstructions, self.MainTheme, self.MenuDesign, self.OpenControls, self.QuickControls, self.LobbyControls, self.QuickExit, self.BoolDisplay, self.BoolLocation, self.MenuTextSize, (self.ScrollAnimationTime * 100), self.DisableQM, self.DisableLobbyMenu, self.AllowGameInputsInMenu, self.SolidQuickMenu, self.SpotlightCursor, self.ColoredCursor, self.LargeCursor, self.OptionCounter, self.StealthUI, self.MenuNoTarget);
+
     foreach(index, variable in variables)
     {
         value = IsDefined(values[index]) ? values[index] : 0;
 
-        if(variable == "OpenControls")
+        //"OpenControlsV2", not "OpenControls". The saved key was versioned when the main menu's
+        //default combo changed, and this branch was left testing the old name -- so the main menu
+        //was the one bind of the three that never got comma-joined here. It fell through to the
+        //plain write below, which stringifies an array rather than "+speed_throw,+activate", and
+        //the loader then found no tokens and quietly restored the default. Rebinding the Apparition
+        //menu looked like it worked and was gone by the next load.
+        if(variable == "OpenControlsV2" || variable == "QuickControls" || variable == "LobbyControlsV2")
         {
+            buttons = self GetControlsArray((variable == "OpenControlsV2") ? GetMenuName() : (variable == "QuickControls") ? "Quick Menu" : "Lobby Menu");
             str = "";
 
-            foreach(indx, btn in self.OpenControls)
-                str += (indx < (self.OpenControls.size - 1)) ? btn + "," : btn;
-            
-            value = str;
-        }
-        else if(variable == "QuickControls")
-        {
-            str = "";
+            if(IsDefined(buttons))
+            {
+                foreach(indx, btn in buttons)
+                    str += (indx < (buttons.size - 1)) ? btn + "," : btn;
+            }
 
-            foreach(indx, btn in self.QuickControls)
-                str += (indx < (self.QuickControls.size - 1)) ? btn + "," : btn;
-            
             value = str;
         }
 
@@ -744,57 +879,140 @@ GetSavedVariable(variable)
 
 LoadMenuVars()
 {
-    self.menuX = 0; //Keep in mind that the position is close to the center to ensure the menu is visible on any resolution(use the menu position editor to place it where it best fits your liking)
-    self.menuY = 85;
+    self.menuX = -95; //Left edge of the screen on 16:9. Menu Customization -> Reposition Menu moves it anywhere.
+    self.menuY = 40; //Sits slightly higher than it used to(was 60)
+    self.MenuLength = 13; //Rows shown at once. Overridden by a saved value if there is one.
+    self.QuickMenuX = 220; //Quick Menu keeps its own position, centred by default
+    self.QuickMenuY = 120;
     self.instructionsX = Is_True(self.AlternateInstructions) ? 320 : 255;
     self.instructionsY = 472;
-    self.MenuWidth = 260;
+    self.MenuWidth = 235; //Slightly narrower
     self.MainTheme = (57, 152, 254);
     self.MenuDesign = GetMenuName();
     self.BoolDisplay = "Boxes";
     self.BoolLocation = "Right";
-    self.OpenControls = Array("+speed_throw", "+melee");
+    self.MenuTextSize = "Large";
+    self.OpenControls = Array("+speed_throw", "+activate"); //Aim + Reload/Use opens the menu
     self.QuickControls = Array("+speed_throw", "+smoke");
-    self.ScrollAnimationTime = 0.12;
+    //Lobby Menu -- Melee + Jump.
+    //Not Aim + Sprint: the game drops you out of ADS the moment you sprint, so that pair can't be held
+    //together, and SprintButtonPressed is the one button check nothing else in the menu relies on.
+    //Melee and Jump are both used all over the menu already, so they're known to read correctly.
+    self.LobbyControls = Array("+melee", "+gostand");
+    self.ScrollAnimationTime = 0.03; //Scrolling Speed 3
     self.ColoredCursor = true;
     self.SpotlightCursor = true;
+    self.QuickExit = true; //Hold Back to close from any submenu
+    //Game inputs stay live in the menu by default -- scrolling on the gamepad causes none, and a
+    //stray reload from selecting is harmless. The block is still there as an opt-in.
+    self.AllowGameInputsInMenu = true;
+    //The on-screen instruction bar is off by default; Menu Instructions -> Disable turns it back on
+    self.DisableMenuInstructions = true;
+    //Zombies ignore you while a menu is open, on by default. Reading a menu is not a thing you can
+    //do while being hit, and the alternative is being downed by something you never saw because the
+    //panel was in front of it. Menu Customization -> Menu Preferences -> No Target While In Menu
+    //turns it off. It is dropped again the moment the menu closes unless a separate ignoreme mod
+    //(playerIgnoreMe) is holding it -- see MenuNoTarget(), which is careful not to clear that.
+    self.MenuNoTarget = true;
+    //Fire is the scroll-up key, so the held spawn pistol starts empty (full RK5 alongside it)
     saved = Int(self GetSavedVariable("menuSaved"));
     
     if(Is_True(saved))
     {
-        self.menuX                         = Int(self GetSavedVariable("menuX"));
-        self.menuY                         = Int(self GetSavedVariable("menuY"));
+        self.menuX                         = Int(self GetSavedVariable("menuX2"));
+        self.menuY                         = Int(self GetSavedVariable("menuY2"));
+        self.QuickMenuX                    = Int(self GetSavedVariable("QuickMenuX"));
+        self.QuickMenuY                    = Int(self GetSavedVariable("QuickMenuY"));
+
+        savedLength = Int(self GetSavedVariable("MenuLength"));
+
+        if(savedLength >= 5 && savedLength <= 22)
+            self.MenuLength = savedLength;
         self.instructionsX                 = Int(self GetSavedVariable("instructionsX"));
         self.instructionsY                 = Int(self GetSavedVariable("instructionsY"));
-        self.MenuWidth                     = Int(self GetSavedVariable("MenuWidth"));
-        self.DisableMenuInstructions       = returnBool(Int(self GetSavedVariable("DisableMenuInstructions")));
+        self.MenuWidth                     = Int(self GetSavedVariable("MenuWidthV2"));
+
+        //Versioned: the default flipped to hidden, and older saves would silently force the bar back on
+        savedInstructions = self GetSavedVariable("DisableInstructionsV2");
+
+        if(IsDefined(savedInstructions) && savedInstructions != "")
+            self.DisableMenuInstructions = returnBool(Int(savedInstructions));
+
         self.AlternateInstructions         = returnBool(Int(self GetSavedVariable("AlternateInstructions")));
         self.DisableInstructionsBackground = returnBool(Int(self GetSavedVariable("DisableInstructionsBackground")));
         self.AdaptiveMenuInstructions      = returnBool(Int(self GetSavedVariable("AdaptiveMenuInstructions")));
         self.MenuDesign                    = self GetSavedVariable("MenuDesign");
         self.BoolDisplay                   = self GetSavedVariable("BoolDisplay");
         self.BoolLocation                  = self GetSavedVariable("BoolLocation");
-        self.ScrollAnimationTime           = (Int(self GetSavedVariable("ScrollAnimationTime")) * 0.01);
+        //V2: the default moved to Large and old saves carried the broken "Small"
+        savedSize = self GetSavedVariable("MenuTextSizeV2");
+
+        if(IsDefined(savedSize) && savedSize != "")
+            self.MenuTextSize = savedSize;
+
+        savedScrollSpeed                   = Int(self GetSavedVariable("ScrollSpeedV5"));
+        self.ScrollAnimationTime           = ((savedScrollSpeed < 1 || savedScrollSpeed > 25) ? 3 : savedScrollSpeed) * 0.01; //Guards against a missing/corrupt save leaving the scroll speed at 0
         self.QuickExit                     = returnBool(Int(self GetSavedVariable("QuickExit")));
         self.DisableQM                     = returnBool(Int(self GetSavedVariable("DisableQM")));
+        self.DisableLobbyMenu              = returnBool(Int(self GetSavedVariable("DisableLobbyMenu")));
+        //Versioned: the default flipped to allowed, and older saves would silently turn blocking back on
+        savedAllowInputs = self GetSavedVariable("AllowGameInputsV2");
+
+        if(IsDefined(savedAllowInputs) && savedAllowInputs != "")
+            self.AllowGameInputsInMenu = returnBool(Int(savedAllowInputs));
+
+        self.SolidQuickMenu                = returnBool(Int(self GetSavedVariable("SolidQuickMenu")));
         self.SpotlightCursor               = returnBool(Int(self GetSavedVariable("SpotlightCursor")));
         self.ColoredCursor                 = returnBool(Int(self GetSavedVariable("ColoredCursor")));
         self.LargeCursor                   = returnBool(Int(self GetSavedVariable("LargeCursor")));
         self.OptionCounter                 = returnBool(Int(self GetSavedVariable("OptionCounter")));
         self.StealthUI                     = returnBool(Int(self GetSavedVariable("StealthUI")));
-        self.MenuNoTarget                  = returnBool(Int(self GetSavedVariable("MenuNoTarget")));
+        //Versioned, for the same reason the instruction bar above is: the default flipped to ON, and
+        //an older save holds a 0 for this key simply because nobody ever turned it on. Reading that
+        //0 back would force the new default off for every existing user and look like the setting
+        //does not work. Only a V2 key -- written by a build that knew the new default -- overrides it.
+        savedNoTarget = self GetSavedVariable("MenuNoTargetV2");
 
-        self.OpenControls = [];
-        btnToks = StrTok(self GetSavedVariable("OpenControls"), ",");
+        if(IsDefined(savedNoTarget) && savedNoTarget != "")
+            self.MenuNoTarget = returnBool(Int(savedNoTarget));
 
-        foreach(btn in btnToks)
-            self.OpenControls[self.OpenControls.size] = btn;
+        //Versioned since the default combo changed to Aim + Reload, and only applied when the save
+        //actually holds something. The array is deliberately NOT cleared first: AreButtonsPressed
+        //returns TRUE for an empty array (no button fails its check), so an empty combo doesn't
+        //lock the menu shut -- it makes it open every single frame.
+        btnToks = StrTok(self GetSavedVariable("OpenControlsV2"), ",");
+
+        if(IsDefined(btnToks) && btnToks.size)
+        {
+            self.OpenControls = [];
+
+            foreach(btn in btnToks)
+                self.OpenControls[self.OpenControls.size] = btn;
+        }
         
         self.QuickControls = [];
         btnToks = StrTok(self GetSavedVariable("QuickControls"), ",");
 
         foreach(btn in btnToks)
             self.QuickControls[self.QuickControls.size] = btn;
+
+        //Saves made before the Lobby Menu existed have nothing stored here, so it keeps the default bind.
+        //The key is versioned so a save holding the old unusable Aim + Sprint bind can't override the new default.
+        lobbyToks = StrTok(self GetSavedVariable("LobbyControlsV2"), ",");
+
+        if(IsDefined(lobbyToks) && lobbyToks.size)
+        {
+            loaded = [];
+
+            foreach(btn in lobbyToks)
+            {
+                if(IsDefined(btn) && btn != "")
+                    loaded[loaded.size] = btn;
+            }
+
+            if(loaded.size)
+                self.LobbyControls = loaded;
+        }
 
         if(self GetSavedVariable("MainTheme") == "Rainbow")
             self thread SmoothRainbowTheme();
@@ -812,15 +1030,29 @@ returnBool(boolVar)
     return Is_True(boolVar) ? true : undefined;
 }
 
+//Puts the Quick Menu back where it started without touching the main menu's position
+ResetQuickMenuPosition()
+{
+    self.QuickMenuX = 220; //Centred: 320 - (200 / 2)
+    self.QuickMenuY = 120;
+
+    self SaveMenuTheme();
+    self iPrintlnBold("Quick Menu Position ^2Reset");
+}
+
 GetMaxOptions()
 {
     if(Is_True(self.StealthUI))
         return 5;
-    
+
     if(IsDefined(self.MaxOptionsOverride))
         return self.MaxOptionsOverride;
-    
-    MaxOptions = 10;
+
+    //Set by the Length Editor. Taken as-is, since the whole point is choosing the row count.
+    if(IsDefined(self.MenuLength))
+        return self.MenuLength;
+
+    MaxOptions = 13; //Longer menu -- more options visible at once
 
     if(Is_True(self.DisableMenuInstructions))
         MaxOptions++;
@@ -837,4 +1069,67 @@ GetMaxOptions()
         MaxOptions -= 2;
     
     return MaxOptions;
+}
+
+SolidQuickMenu()
+{
+    self.SolidQuickMenu = BoolVar(self.SolidQuickMenu);
+    self SaveMenuTheme();
+
+    //Rebuild the Quick Menu straight away so the change is visible
+    if(self isInQuickMenu())
+    {
+        self closeQuickMenu();
+        self openQuickMenu1();
+    }
+}
+
+//Puts the menu back to the shipped left-hand position and size
+ResetMenuPosition()
+{
+    //Main menu only. The Quick Menu has its own Reset Position under Quick Menu Preferences --
+    //resetting one shouldn't move the other, which is the coupling this whole change removes.
+    self.menuX = -95;
+    self.menuY = 40;
+    self.MenuWidth = 235;
+
+    self SaveMenuTheme();
+
+    if(self isInMenu(true))
+    {
+        self closeMenu1();
+        self openMenu1();
+    }
+
+    self iPrintlnBold("Menu Position ^2Reset");
+}
+
+//Text size is exposed rather than fixed, because how a HUD face lands on screen is not something
+//that can be judged from the source. Changing it rebuilds the menu so the new row spacing applies
+//straight away.
+MenuTextSize(size)
+{
+    if(IsDefined(self.MenuTextSize) && self.MenuTextSize == size)
+        return;
+
+    self.MenuTextSize = size;
+    self SaveMenuTheme();
+    self RebuildMenu();
+}
+
+RebuildMenu()
+{
+    if(!self isInMenu(true))
+        return;
+
+    if(self isInQuickMenu())
+    {
+        self closeQuickMenu();
+        self openQuickMenu1();
+    }
+    else
+    {
+        self closeMenu1();
+        self openMenu1();
+    }
 }

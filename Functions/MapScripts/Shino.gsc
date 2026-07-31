@@ -4,6 +4,10 @@ PopulateShinoScripts(menu)
     {
         case "Shi No Numa Scripts":
             self addMenu(menu);
+                self addOpt("Craftables", ::newMenu, "Zombie Craftables"); //Craftables live with the map they belong to
+                self addOptBool(IsMapEasterEggComplete(), "Complete Easter Egg", ::CompleteMapEasterEgg);
+                self addOpt("Easter Egg Steps", ::newMenu, "Easter Egg Steps"); //Run one stage at a time instead of the whole quest
+                self addOpt("");
                 self addOptBool(level flag::get("snd_zhdegg_completed"), "Samantha's Hide & Seek", ::ShinoHideAndSeek);
                 self addOptBool(level.ShinoTheOneSong, "The One Song", ::ShinoTheOneSong);
             break;

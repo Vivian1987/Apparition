@@ -10,18 +10,18 @@ PopulateForgeOptions(menu)
                 self.forgeModelScale = 1;
             
             self addMenu(menu);
-                self addOpt("Spawn", ::newMenu, "Spawn Script Model");
-                self addOptIncSlider("Scale", ::ForgeModelScale, 0.5, 1, 10, 0.5);
-                self addOpt("Place", ::ForgePlaceModel);
                 self addOpt("Copy", ::ForgeCopyModel);
-                self addOpt("Rotate", ::newMenu, "Rotate Script Model");
                 self addOpt("Delete", ::ForgeDeleteModel);
-                self addOpt("Drop", ::ForgeDropModel);
-                self addOptIncSlider("Distance", ::ForgeModelDistance, 100, 200, 500, 25);
-                self addOptBool(self.forgeignoreCollisions, "Ignore Collisions", ::ForgeIgnoreCollisions);
-                self addOpt("Delete Last Spawn", ::ForgeDeleteLastSpawn);
                 self addOpt("Delete All Spawned", ::ForgeDeleteAllSpawned);
+                self addOpt("Delete Last Spawn", ::ForgeDeleteLastSpawn);
+                self addOptIncSlider("Distance", ::ForgeModelDistance, 100, 200, 500, 25);
+                self addOpt("Drop", ::ForgeDropModel);
+                self addOptBool(self.forgeignoreCollisions, "Ignore Collisions", ::ForgeIgnoreCollisions);
+                self addOpt("Place", ::ForgePlaceModel);
+                self addOpt("Rotate", ::newMenu, "Rotate Script Model");
+                self addOptIncSlider("Scale", ::ForgeModelScale, 0.5, 1, 10, 0.5);
                 self addOptBool(self.ForgeShootModel, "Shoot Model", ::ForgeShootModel);
+                self addOpt("Spawn", ::newMenu, "Spawn Script Model");
             break;
         
         case "Spawn Script Model":

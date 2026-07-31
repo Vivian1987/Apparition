@@ -17,6 +17,11 @@ createText(font, fontSize, sort, text, align, x, y, alpha, color)
     textElem.color = IsDefined(color) ? IsVec(color) ? GetColorVec(color) : IsString(color) ? level.RGBFadeColor : (0, 0, 0) : (0, 0, 0);
     textElem SetPoint(align, x, y);
 
+    //Remembered so anything that moves this element later can re-anchor it. SetPoint is what
+    //actually places a HUD element -- nudging .x/.y afterwards doesn't always take, which is why
+    //some text sat still while the rest of the menu moved during a reposition.
+    textElem.pointAlign = align;
+
     if(IsInt(text) || IsFloat(text))
         textElem SetValue(text);
     else
@@ -65,6 +70,11 @@ createServerText(font, fontSize, sort, text, align, x, y, alpha, color)
     textElem.color = IsDefined(color) ? IsVec(color) ? GetColorVec(color) : IsString(color) ? level.RGBFadeColor : (0, 0, 0) : (0, 0, 0);
     textElem SetPoint(align, x, y);
 
+    //Remembered so anything that moves this element later can re-anchor it. SetPoint is what
+    //actually places a HUD element -- nudging .x/.y afterwards doesn't always take, which is why
+    //some text sat still while the rest of the menu moved during a reposition.
+    textElem.pointAlign = align;
+
     if(IsInt(text) || IsFloat(text))
         textElem SetValue(text);
     else
@@ -89,6 +99,7 @@ createRectangle(align, x, y, width, height, color, sort, alpha, shader)
     
     uiElement SetShaderValues(shader, width, height);
     uiElement SetPoint(align, x, y);
+    uiElement.pointAlign = align; //See createText -- lets a later move re-anchor it properly
 
     self.hud_count++;
     return uiElement;
@@ -131,6 +142,7 @@ createServerRectangle(align, x, y, width, height, color, sort, alpha, shader)
     
     uiElement SetShaderValues(shader, width, height);
     uiElement SetPoint(align, x, y);
+    uiElement.pointAlign = align; //See createText -- lets a later move re-anchor it properly
     
     return uiElement;
 }
@@ -760,8 +772,13 @@ SpawnScriptModel(origin, model, angles = (0, 0, 0), time)
 
     if(IsDefined(model))
         ent SetModel(model);
-    
+
     ent.angles = angles;
+
+    //Marks this as something the MENU created. Entity Limit Cleanup will only ever remove entities
+    //carrying this -- deleting map-placed script_models instead can take out quest props, buildable
+    //parts and doors mid-run.
+    ent.ApparitionSpawned = true;
 
     return ent;
 }
@@ -1004,35 +1021,47 @@ Keyboard(func, player)
     cursX = 0;
     strng = "";
 
-    self SetMenuInstructions(Array("[{+actionslot 1}]/[{+actionslot 2}]/[{+actionslot 3}]/[{+actionslot 4}] - Scroll", "[{+activate}] - Select", "[{+frag}] - Add Space", "[{+gostand}] - Confirm", "[{+melee}] - Backspace/Cancel"));
+    //The cursor is drivable without touching the action slots: Aim/Shoot move the column and Tactical
+    //steps the row. Action Slot 1 (up) and Action Slot 2 (down) also move the row for anyone who has
+    //them bound -- the bar advertises both directions since Tactical only goes down.
+    self SetMenuInstructions(Array("[Aim]/[Fire] - Move", "[Action Slot 1]/[Tactical] - Row Up/Down", "[Use] - Select", "[Grenade] - Add Space", "[Jump] - Confirm", "[Melee] - Backspace/Cancel"));
     wait 0.5;
-    
+
     while(1)
     {
-        if(self ActionSlotOneButtonPressed() || self ActionSlotTwoButtonPressed())
+        if(self ActionSlotOneButtonPressed() || self ActionSlotTwoButtonPressed() || self SecondaryOffhandButtonPressed())
         {
             cursY += self ActionSlotOneButtonPressed() ? -1 : 1;
 
             if(cursY < 0 || cursY > 5)
                 cursY = (cursY < 0) ? 5 : 0;
-            
+
             if(IsDefined(self.menuUI["scroller"]))
                 self.menuUI["scroller"] thread hudMoveY((self.menuUI["kbKeys0"].y - 8) + (14.5 * cursY), 0.05);
-            
-            wait 0.05;
+
+            wait 0.15;
         }
-        else if(self ActionSlotThreeButtonPressed() || self ActionSlotFourButtonPressed())
+        else if(self ActionSlotThreeButtonPressed() || self ActionSlotFourButtonPressed() || self AdsButtonPressed() || self AttackButtonPressed())
         {
-            fixDir = self GamepadUsedLast() ? self ActionSlotFourButtonPressed() : self ActionSlotThreeButtonPressed();
+            if(self AdsButtonPressed() || self AttackButtonPressed())
+                fixDir = self AttackButtonPressed();
+            else
+                //Action Slot 4 is right and Action Slot 3 is left, on a pad and on a keyboard alike.
+                //This used to read Slot 3 as "right" whenever a pad was not the last thing touched, so
+                //on mouse and keyboard the two keys were swapped: pressing left stepped the cursor to
+                //the right, and reaching a digit to the left meant holding the key until it wrapped all
+                //the way around the row. That is what read as left being slow.
+                fixDir = self ActionSlotFourButtonPressed();
+
             cursX += fixDir ? 1 : -1;
 
             if(cursX < 0 || cursX > 12)
                 cursX = (cursX < 0) ? 12 : 0;
-            
+
             if(IsDefined(self.menuUI["scroller"]))
                 self.menuUI["scroller"] thread hudMoveX((self.menuUI["kbKeys0"].x - 8) + (15 * cursX), 0.05);
-            
-            wait 0.05;
+
+            wait 0.08; //One wait for both directions, so they cannot drift apart
         }
         else if(self UseButtonPressed())
         {
@@ -1144,14 +1173,24 @@ NumberPad(func, player, param)
     stringLimit = 10;
     strng = "0";
 
-    self SetMenuInstructions(Array("[{+actionslot 3}]/[{+actionslot 4}] - Scroll", "[{+activate}] - Select", "[{+gostand}] - Confirm", "[{+melee}] - Backspace/Cancel"));
+    //Same reasoning as the keyboard above -- Aim/Shoot work when the action slots aren't bound
+    self SetMenuInstructions(Array("[Aim]/[Fire] - Move", "[Use] - Select", "[Jump] - Confirm", "[Melee] - Backspace/Cancel"));
     wait 0.5;
-    
+
     while(1)
     {
-        if(self ActionSlotThreeButtonPressed() || self ActionSlotFourButtonPressed())
+        if(self ActionSlotThreeButtonPressed() || self ActionSlotFourButtonPressed() || self AdsButtonPressed() || self AttackButtonPressed())
         {
-            fixDir = self GamepadUsedLast() ? self ActionSlotFourButtonPressed() : self ActionSlotThreeButtonPressed();
+            if(self AdsButtonPressed() || self AttackButtonPressed())
+                fixDir = self AttackButtonPressed();
+            else
+                //Action Slot 4 is right and Action Slot 3 is left, on a pad and on a keyboard alike.
+                //This used to read Slot 3 as "right" whenever a pad was not the last thing touched, so
+                //on mouse and keyboard the two keys were swapped: pressing left stepped the cursor to
+                //the right, and reaching a digit to the left meant holding the key until it wrapped all
+                //the way around the row. That is what read as left being slow.
+                fixDir = self ActionSlotFourButtonPressed();
+
             cursX += fixDir ? 1 : -1;
 
             if(cursX < 0 || cursX > 9)
@@ -1159,8 +1198,8 @@ NumberPad(func, player, param)
 
             if(IsDefined(self.menuUI["scroller"]))
                 self.menuUI["scroller"] thread hudMoveX((self.menuUI["kbKeys0"].x - 7) + (15 * cursX), 0.05);
-            
-            wait 0.05;
+
+            wait 0.08; //One wait for both directions, so they cannot drift apart
         }
         else if(self UseButtonPressed())
         {
@@ -1663,71 +1702,96 @@ PlayMusicTrack(track)
         level.musicsystem.currentstate = undefined;
     }
 
-    level notify("sndstatestop");
+    //Selecting the track that's already playing toggles it off
+    stopOnly = (!IsDefined(track) || track == "" || level.nextsong == track);
 
-    foreach(player in level.players)
-        player StopSounds();
+    //Whatever is playing dies first, every time, so tracks can never stack
+    StopMenuMusicTrack();
 
-    if(!IsDefined(track) || track == "" || level.nextsong == track)
-    {
-        level.nextsong = "";
-        level.musicsystem.currentplaytype = 0;
-        level.musicsystem.currentstate = undefined;
-        music::setmusicstate("none");
+    if(stopOnly)
         return;
-    }
-
-    level endon("sndstatestop");
-    level endon("end_game");
-    level endon("game_ended");
 
     level.nextsong = track;
     level.musicsystem.currentplaytype = 4;
     level.musicsystem.currentstate = track;
 
-    ent = Spawn("script_origin", (0,0,0));
-
-    if(IsDefined(ent))
+    //Every player gets the track TWICE, on purpose, because the two calls do different jobs:
+    //
+    //  PlaySoundToPlayer is 2D -- it plays straight into that one client's ears at full volume no
+    //  matter where they are on the map. That's what actually makes the music reach everybody.
+    //  What it can't do is stop: the engine keeps no handle, so nothing can silence it later.
+    //
+    //  PlaySound on the player entity is a 3D world sound, so it fades with distance and is why
+    //  playing it alone left far-away players hearing nothing. But it IS stoppable by name.
+    //
+    //Running both means everyone hears it clearly and Stop Music can still kill it -- StopSounds
+    //in StopMenuMusicTrack takes down the 2D copy, StopSound the 3D one.
+    foreach(player in level.players)
     {
-        ent thread KillMusicOnStop(track);
-        ent PlaySound(track);
+        if(!IsDefined(player) || !IsPlayer(player))
+            continue;
+
+        player PlaySoundToPlayer(track, player);
+        player PlaySound(track);
     }
 
+    level thread MenuMusicWatcher(track);
+}
+
+//Clears the state once the track runs its course, so the checkbox in the menu resets itself.
+//end_game lands here too, so a track doesn't keep playing over the game over screen.
+MenuMusicWatcher(track)
+{
+    level endon("MenuMusicStopped");
+
     playbacktime = SoundGetPlaybackTime(track);
-    wait((IsDefined(playbacktime) && playbacktime > 0) ? (playbacktime * 0.001) : 1);
 
-    level.musicsystem.currentplaytype = 0;
-    level.musicsystem.currentstate = undefined;
+    //The engine usually can't size streamed music, so the fallback has to outlast the longest
+    //track (~6:12) -- cutting at the fallback used to chop long songs mid-play, and the only cost
+    //of overshooting is the checkbox staying on a little longer than the music
+    level util::waittill_any_timeout(((IsDefined(playbacktime) && playbacktime > 0) ? (playbacktime * 0.001) : 600), "end_game", "game_ended");
+
+    StopMenuMusicTrack();
 }
 
-KillMusicOnStop(track)
+//Stops the menu's own music on every player and resets the state
+StopMenuMusicTrack()
 {
-    level util::waittill_any("sndstatestop", "end_game", "game_ended");
+    if(IsDefined(level.nextsong) && level.nextsong != "")
+    {
+        foreach(player in level.players)
+        {
+            if(!IsDefined(player) || !IsPlayer(player))
+                continue;
 
-    if(IsDefined(self))
-        self StopSound(track);
-
-    wait 0.1;
-
-    if(IsDefined(self))
-        self Delete();
-}
-
-StopAllMusic()
-{
-    level endon("stopAllMusic");
-    level notify("sndstatestop");
-    level notify("end_mus");
-    level notify("new_mus");
+            player StopSound(level.nextsong); //Kills the 3D copy
+            player StopSounds();              //And the 2D one, which has no handle to target
+        }
+    }
 
     level.nextsong = "";
 
     if(IsDefined(level.musicsystem))
     {
         level.musicsystem.currentplaytype = 0;
-        level.musicsystem.currentState = undefined;
-        level.musicsystem.queue = 0;
+        level.musicsystem.currentstate = undefined;
     }
+
+    //Deliberately LAST: the watcher endons on this, and a notify also kills the notifying thread's
+    //own endon'd frame -- fired first, the watcher would die right here and skip its own cleanup
+    level notify("MenuMusicStopped");
+}
+
+StopAllMusic()
+{
+    level notify("sndstatestop");
+    level notify("end_mus");
+    level notify("new_mus");
+
+    StopMenuMusicTrack();
+
+    if(IsDefined(level.musicsystem))
+        level.musicsystem.queue = 0;
 
     level zm_audio::sndmusicsystem_stopandflush();
 
@@ -1805,10 +1869,22 @@ WatchForEndRound()
     }
 }
 
+//Menu toggle. Force Host STAYS ON once selected -- the settings are re-applied at every match
+//start (see main.gsc) instead of being reverted, so it survives map changes and restarts.
+//How it works: the game is told not to connect to other people's sessions, so you are always the
+//host. The trade is that you can't join anyone else's lobby while it's on -- other players have to
+//find yours. Turn it off if you'd rather be matched into existing games.
 ForceHost()
 {
     if(GetDvarInt("migration_forceHost") != 1)
-    {
+        ApplyForceHost();
+    else
+        RestoreDefaultHost();
+}
+
+//Split out so match start can re-apply the forced state without toggling it back off
+ApplyForceHost()
+{
         SetDvar("lobbySearchListenCountries", "0,103,6,5,8,13,16,23,25,32,34,24,37,42,44,50,71,74,76,75,82,84,88,31,90,18,35");
         SetDvar("excellentPing", 3);
         SetDvar("goodPing", 4);
@@ -1827,9 +1903,10 @@ ForceHost()
         SetDvar("party_neverJoinRecent", 1);
         SetDvar("party_readyPercentRequired", 0.25);
         SetDvar("partyMigrate_disabled", 1);
-    }
-    else
-    {
+}
+
+RestoreDefaultHost()
+{
         SetDvar("lobbySearchListenCountries", "");
         SetDvar("excellentPing", 30);
         SetDvar("goodPing", 100);
@@ -1846,8 +1923,8 @@ ForceHost()
         SetDvar("party_keepPartyAliveWhileMatchmaking", 1);
         SetDvar("party_mergingEnabled", 1);
         SetDvar("party_neverJoinRecent", 0);
+        SetDvar("party_readyPercentRequired", 0.75);
         SetDvar("partyMigrate_disabled", 0);
-    }
 }
 
 EntityCountDisplay()
@@ -1940,37 +2017,96 @@ EntityCountDisplay()
     }
 }
 
-GSpawnProtection()
+//Entity Limit Cleanup. Running the map out of entities is a real way to kill the game, and the menu
+//is the thing most likely to do it -- forge models, spawnables, effects and props all cost one each.
+//
+//This used to be called G_Spawn Crash Protection and it deleted ANY script_model on the map, thirty
+//at a time, twenty times a second. Map-placed script_models are quest props, buildable parts and
+//doors, so at worst it could gut an Easter Egg run to save entities the menu never spent. It now
+//only ever removes entities the MENU spawned, marked at SpawnScriptModel, oldest first.
+//
+//Being honest about the limits of this: it is a poller, so it cannot stop a burst that allocates
+//everything inside one frame. It buys headroom against the slow kind of overflow -- a session's
+//worth of spawned props -- and nothing else. It is NOT a fix for a crash that happens instantly on
+//a trigger pull; that kind is a state collision, not an entity shortage.
+EntityLimitCleanup()
 {
+    level.GSpawnProtection = BoolVar(level.GSpawnProtection);
+
+    if(!Is_True(level.GSpawnProtection))
+        return;
+
+    level endon("game_ended");
+
+    //Known per-map budgets run 815-915. An unknown map falls back to the low end of that rather than
+    //switching the feature off entirely -- and since only menu-spawned entities are ever removed, a
+    //threshold that turns out to be too eager costs the host a forge model, not a map prop.
     GSpawnMax = ReturnMapGSpawnLimit();
 
     if(!IsDefined(GSpawnMax) || !GSpawnMax)
-        return;
+        GSpawnMax = 815;
 
-    level.GSpawnProtection = BoolVar(level.GSpawnProtection);
+    warned = false;
 
-    if(Is_True(level.GSpawnProtection))
+    while(Is_True(level.GSpawnProtection))
     {
-        while(Is_True(level.GSpawnProtection))
+        //Sampled twice a second. The old version enumerated every entity on the map three times per
+        //tick, twenty times a second, even when nothing was wrong.
+        entityCount = GetEntArray().size;
+
+        //60 spare rather than 20 -- one busy moment can spend twenty in a single frame
+        if(entityCount > (GSpawnMax - 60))
         {
-            entityCount = GetEntArray().size;
-            ents = ArrayReverse(GetEntArray("script_model", "classname"));
+            ents = GetEntArray("script_model", "classname");
+            removed = 0;
+            players = GetPlayers();
 
-            if(entityCount > (GSpawnMax - 20))
+            for(a = 0; a < ents.size; a++)
             {
-                amount = (entityCount >= GSpawnMax) ? 30 : 5;
+                if(removed >= 30)
+                    break;
 
-                for(a = 0; a < amount; a++)
+                if(!IsDefined(ents[a]) || !Is_True(ents[a].ApparitionSpawned))
+                    continue;
+
+                //Never delete something a player is standing on or strapped to. Every ride-on the
+                //menu spawns -- seats, platforms, noclip and UFO linkers, the rocket -- is a
+                //menu-spawned script_model and so was fair game to this loop. Deleting one out from
+                //under a linked player leaves them attached to a freed entity, which is a far worse
+                //outcome than sitting one prop closer to the limit for another half second.
+                linked = false;
+
+                for(b = 0; b < players.size; b++)
                 {
-                    if(IsDefined(ents[a]))
-                        ents[a] Delete();
+                    if(IsDefined(players[b]) && players[b] IsLinkedTo(ents[a]))
+                    {
+                        linked = true;
+                        break;
+                    }
                 }
-                
-                bot::get_host_player() DebugiPrint("^1" + ToUpper(GetMenuName()) + ": ^7G_Spawn Crash Prevented || " + entityCount + " -> " + GetEntArray().size);
+
+                if(linked)
+                    continue;
+
+                ents[a] Delete();
+                removed++;
             }
-            
-            wait 0.05;
+
+            //Said once per overflow rather than twenty times a second
+            if(!warned)
+            {
+                warned = true;
+
+                if(removed)
+                    IPrintLnBold("^1Entity Limit: ^7Removed ^2" + removed + " ^7Spawned Entities");
+                else
+                    IPrintLnBold("^1Entity Limit Near ^7-- Nothing Of The Menu's Left To Remove");
+            }
         }
+        else
+            warned = false;
+
+        wait 0.5;
     }
 }
 
@@ -2069,14 +2205,14 @@ MenuCredits()
     self endon("disconnect");
     
     self SoftLockMenu(220, true);
-    MenuTextStartCredits = Array("^1" + GetMenuName(), "The Biggest & Best Menu For ^1Black Ops 3 Zombies", "Developed By: ^1CF4_99", "Discord.gg/^1apparitionbo3", " ", "^1Extinct", "Ideas", "Suggestions", "Constructive Criticism", "His Spec-Nade", " ", "^1ItsFebiven", "Ideas", "Suggestions", " ", "^1CraftyCritter", "BO3 GSC Compiler", " ", "^1Joel", "Testing", "Breaking Shit", "Bug Reporting", " ", "^1Thanks For Choosing " + GetMenuName(), "YouTube: ^1CF4_99", "Discord: ^1cf4_99");
+    MenuTextStartCredits = Array("^1" + GetMenuName(), "by ^1CF4_99", " ", "^1discord.gg/apparitionbo3", " ", "^1Thanks For Playing");
     
     self thread MenuCreditsStart(MenuTextStartCredits);
-    self SetMenuInstructions("[{+melee}] - Exit Menu Credits");
+    self SetMenuInstructions("[Jump] - Exit Menu Credits");
     
     while(Is_True(self.CreditsPlaying))
     {
-        if(self MeleeButtonPressed())
+        if(self JumpButtonPressed())
             break;
         
         wait 0.025;
@@ -2285,6 +2421,56 @@ GetHudScaleWidth(scale)
     return scale + Int(extra / 2);
 }
 
+//Plain label for a bind action, used wherever a control combo is shown on screen. The engine's own
+//[{+action}] markers render as UNBOUND(...) on this install, so the UI names the action itself.
+//Returns a BARE label -- no brackets, no colour codes; every call site adds its own [ ].
+//Covers the full 13-entry bind picker set plus everything AreButtonsPressed can read.
+ButtonName(action)
+{
+    if(!IsDefined(action))
+        return "";
+
+    switch(action)
+    {
+        case "+attack":              return "Fire";
+        case "+speed_throw":         return "Aim";
+        case "+melee":               return "Melee";
+        case "+gostand":             return "Jump";
+        case "+frag":                return "Grenade";
+        case "+smoke":               return "Tactical";
+        case "+activate":            return "Use";
+        case "+usereload":           return "Use";
+        case "+breath_sprint":       return "Sprint";
+        case "+stance":              return "Crouch";
+        case "+weapnext_inventory":  return "Switch Weapon";
+        case "+actionslot 1":        return "Action Slot 1";
+        case "+actionslot 2":        return "Action Slot 2";
+        case "+actionslot 3":        return "Action Slot 3";
+        case "+actionslot 4":        return "Action Slot 4";
+    }
+
+    return action;
+}
+
+//Moves a HUD element by a delta and RE-ANCHORS it. Nudging .x/.y alone isn't enough: these elements
+//are placed with SetPoint, and text in particular doesn't reliably follow a raw coordinate change --
+//which is why parts of the menu appeared frozen while the rest slid during a reposition, then
+//snapped into place on the rebuild when the menu was closed.
+MoveHudElement(deltaX, deltaY)
+{
+    if(!IsDefined(self))
+        return;
+
+    newX = (IsDefined(self.x) ? self.x : 0) + deltaX;
+    newY = (IsDefined(self.y) ? self.y : 0) + deltaY;
+
+    self.x = newX;
+    self.y = newY;
+
+    if(IsDefined(self.pointAlign))
+        self SetPoint(self.pointAlign, newX, newY);
+}
+
 CountButtonCodes(str)
 {
     count = 0;
@@ -2340,6 +2526,97 @@ StripStringButtons(str)
     }
 
     return newString;
+}
+
+//GSC has no string comparison operator, so characters are ranked by their position in a known
+//alphabet. Digits before letters, case ignored, anything unrecognised sorts last.
+StringSortValue(char)
+{
+    order = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+    if(!IsDefined(char))
+        return 99;
+
+    //A space ranks before every character, so "In Plain Sight" lands before "Infinite" the way a
+    //word-by-word listing reads, rather than after it
+    if(char == " ")
+        return -1;
+
+    lower = ToLower(char);
+
+    for(a = 0; a < order.size; a++)
+    {
+        if(order[a] == lower)
+            return a;
+    }
+
+    return 99;
+}
+
+StringIsBefore(first, second)
+{
+    if(!IsDefined(first) || !IsString(first))
+        return false;
+
+    if(!IsDefined(second) || !IsString(second))
+        return true;
+
+    max = (first.size < second.size) ? first.size : second.size;
+
+    for(a = 0; a < max; a++)
+    {
+        firstValue = StringSortValue(first[a]);
+        secondValue = StringSortValue(second[a]);
+
+        if(firstValue != secondValue)
+            return (firstValue < secondValue);
+    }
+
+    //Identical up to the shorter one's length, so the shorter name comes first
+    return (first.size < second.size);
+}
+
+//Reorders keys[] alphabetically by their matching labels[] and hands the keys back. Insertion sort
+//on purpose: these menus are a few dozen entries and this runs once per page draw, so the simple
+//version is the right one.
+SortKeysByLabel(keys, labels)
+{
+    if(!IsDefined(keys) || !keys.size || !IsDefined(labels))
+        return keys;
+
+    sortedKeys = [];
+    sortedLabels = [];
+
+    for(a = 0; a < keys.size; a++)
+    {
+        label = labels[a];
+
+        if(!IsDefined(label) || !IsString(label) || label == "")
+            label = CleanString(keys[a]);
+
+        index = sortedKeys.size;
+
+        for(b = 0; b < sortedKeys.size; b++)
+        {
+            if(StringIsBefore(label, sortedLabels[b]))
+            {
+                index = b;
+                break;
+            }
+        }
+
+        //Open a slot by shifting everything at or past the insert point up one
+        for(c = sortedKeys.size; c > index; c--)
+        {
+            sortedKeys[c] = sortedKeys[(c - 1)];
+            sortedLabels[c] = sortedLabels[(c - 1)];
+        }
+
+        sortedKeys[index] = keys[a];
+        sortedLabels[index] = label;
+    }
+
+    return sortedKeys;
 }
 
 IsCodeChars(chars)
@@ -2485,4 +2762,62 @@ BoolVar(variable)
         return undefined;
     
     return true;
+}
+
+//A random track from the music player when a game mode starts, because a mode with its own soundtrack
+//lands better than one that starts in silence.
+//
+//The track list is the same music_player.csv the Music Player page reads, scanned the same way -- rows
+//are not guaranteed contiguous, so valid ones are collected first and the pick is made from those
+//rather than from a raw 0-98 random that could land on a gap.
+PlayRandomGameModeMusic()
+{
+    //Default ON. Only an explicit false disables it, so a fresh session gets music without being asked.
+    if(IsDefined(level.GameModeMusic) && !level.GameModeMusic)
+        return;
+
+    tracks = [];
+
+    for(a = 0; a < 99; a++)
+    {
+        track = ReturnMusicRaw(a);
+
+        if(!IsDefined(track) || track == "")
+            continue;
+
+        name = ReturnMusicName(track);
+
+        if(!IsDefined(name) || name == "")
+            continue;
+
+        tracks[tracks.size] = track;
+    }
+
+    if(!tracks.size)
+        return;
+
+    level thread PlayMusicTrack(tracks[RandomInt(tracks.size)]);
+}
+
+//Level-wide rather than per-player: the music system itself is level-wide, so there is nothing
+//per-player to toggle even if the row sat on a per-player page.
+ToggleGameModeMusic()
+{
+    if(!IsDefined(level.GameModeMusic))
+        level.GameModeMusic = true;
+
+    level.GameModeMusic = !level.GameModeMusic;
+
+    //Silence takes effect immediately rather than at the next mode, which is what you want when you
+    //turn it off because the current track is annoying you.
+    if(!level.GameModeMusic)
+        self StopAllMusic();
+
+    self iPrintlnBold(level.GameModeMusic ? "Game Mode Music ^2On" : "Game Mode Music ^1Off");
+}
+
+//Reads as ticked when music is on, which means treating "not set yet" as on to match the default above.
+IsGameModeMusicOn()
+{
+    return (!IsDefined(level.GameModeMusic) || level.GameModeMusic);
 }

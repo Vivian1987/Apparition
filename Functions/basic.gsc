@@ -1,40 +1,67 @@
-PopulateBasicScripts(menu, player)
+﻿PopulateBasicScripts(menu, player)
 {
     switch(menu)
     {
         case "Basic Scripts":
             self addMenu(menu);
+                //Above the divider: the everyday set. Grouped rather than strictly sorted -- options
+                //that only make sense next to each other stay next to each other, which is why
+                //Demi-God sits under God Mode instead of at D.
+                //
+                //Two placements are deliberate exceptions to the alphabetical order the rest of the
+                //page follows: Modify Score sits directly above the Unlimited rows, and the noclip
+                //bind sits at the bottom of the block rather than under Noclip. Both are where they
+                //are because that is where they are reached for, not because of the label.
+                self addOptIncSlider("Character Model Index", ::SetCharacterModelIndex, 0, player.characterIndex, 8, 1, player);
+                self addOpt("Gobblegum Menu", ::newMenu, "Gobblegum Menu");
+
                 self addOptBool(player.playerGodmode, "God Mode", ::Godmode, player);
                 self addOptBool(player.PlayerDemiGod, "Demi-God", ::DemiGod, player);
+
                 self addOptBool(player.Noclip, "Noclip", ::Noclip1, player);
-                self addOptBool(player.NoclipBind1, "Bind Noclip To [{+frag}]", ::BindNoclip, player);
-                self addOptBool(player.UFOMode, "UFO Mode", ::UFOMode, player);
+
+                self addOpt("Perk Menu", ::newMenu, "Perk Menu");
+
+                self addOptSlider("Modify Score", ::ModifyScore, Array("1000000", "100000", "10000", "1000", "100", "10", "0", "-10", "-100", "-1000", "-10000", "-100000", "-1000000"), player);
+
                 self addOptSlider("Unlimited Ammo", ::UnlimitedAmmo, Array("Continuous", "Reload", "Disable"), player);
                 self addOptBool(player.UnlimitedEquipment, "Unlimited Equipment", ::UnlimitedEquipment, player);
                 self addOptBool(player.UnlimitedSpecial, "Unlimited Special Weapon", ::UnlimitedSpecial, player);
-                self addOptSlider("Modify Score", ::ModifyScore, Array("1000000", "100000", "10000", "1000", "100", "10", "0", "-10", "-100", "-1000", "-10000", "-100000", "-1000000"), player);
-                self addOpt("Perk Menu", ::newMenu, "Perk Menu");
-                self addOpt("Gobblegum Menu", ::newMenu, "Gobblegum Menu");
-                self addOptIncSlider("Movement Speed", ::SetMovementSpeed, 0, 1, 3, 0.5, player);
-                self addOptBool(player.ThirdPerson, "Third Person", ::ThirdPerson, player);
-                self addOptBool(player.Invisibility, "Invisibility", ::Invisibility, player);
+
+                self addOptBool(player.NoclipBind1, "Bind Noclip To [Grenade]", ::BindNoclip, player);
+
+                self addOpt("");
+
+                //Below the divider: the same rule again. Complementary rows are kept together and the
+                //group sorts on its lead -- the life-state trio under Death, the two accuracy options
+                //under Perfect Accuracy, and the two sprint perks under Shoot While Sprinting.
                 self addOptSlider("Clone", ::PlayerClone, Array("Clone", "Dead"), player);
-                self addOptBool(player.playerIgnoreMe, "No Target", ::NoTarget, player);
-                self addOptBool(player.ReducedSpread, "Reduced Spread", ::ReducedSpread, player);
-                self addOptBool(player.MultiJump, "Multi-Jump", ::MultiJump, player);
-                self addOptBool(player.DisablePlayerHUD, "Disable HUD", ::DisablePlayerHUD, player);
-                self addOpt("Visual Effects", ::newMenu, "Visual Effects");
-                self addOptSlider("Set Vision", ::PlayerSetVision, Array("Default", "zombie_last_stand", "zombie_death", "flashbang", "zm_bgb_candy_bluez", "zm_bgb_candy_greenz", "zm_bgb_candy_purplez", "zm_bgb_candy_yellowz", "zm_bgb_now_you_see_me", "zombie_noire"), player);
-                self addOptSlider("Zombie Charms", ::ZombieCharms, Array("None", "Orange", "Green", "Purple", "Blue"), player);
-                self addOptSlider("Custom Crosshairs", ::CustomCrosshairs, Array("Disable", "+", "@", "x", "o", "> <", "CF4_99", "Extinct", "Daltax", "GBP", "AOC", GetMenuName(), "discord.gg/apparitionbo3", CleanName(player getName())), player);
-                self addOptBool(player.NoExplosiveDamage, "No Explosive Damage", ::NoExplosiveDamage, player);
-                self addOptIncSlider("Character Model Index", ::SetCharacterModelIndex, 0, player.characterIndex, 8, 1, player);
-                self addOptBool(player.LoopCharacterModelIndex, "Random Character Model Index", ::LoopCharacterModelIndex, player);
-                self addOptBool(player HasPerk("specialty_sprintfire"), "Shoot While Sprinting", ::ShootWhileSprinting, player);
-                self addOptBool(player HasPerk("specialty_unlimitedsprint"), "Unlimited Sprint", ::UnlimitedSprint, player);
+                self addOptSlider("Custom Crosshairs", ::CustomCrosshairs, Array("Disable", "+", "@", "x", "o", "> <", GetMenuName(), CleanName(player getName())), player);
+
+                self addOptSlider("Death", ::PlayerDeath, Array("Down", "Kill"), player);
                 self addOpt("Respawn", ::ServerRespawnPlayer, player);
                 self addOpt("Revive", ::PlayerRevive, player);
-                self addOptSlider("Death", ::PlayerDeath, Array("Down", "Kill"), player);
+
+                self addOptBool(player.DisablePlayerHUD, "Disable HUD", ::DisablePlayerHUD, player);
+                self addOptBool(player.Invisibility, "Invisibility", ::Invisibility, player);
+                self addOptIncSlider("Movement Speed", ::SetMovementSpeed, 0, 1, 3, 0.5, player);
+                self addOptBool(player.MultiJump, "Multi-Jump", ::MultiJump, player);
+                self addOptBool(player.NoExplosiveDamage, "No Explosive Damage", ::NoExplosiveDamage, player);
+                self addOptBool(player.playerIgnoreMe, "No Target", ::NoTarget, player);
+
+                self addOptBool(player.NoRecoil, "Perfect Accuracy", ::NoRecoil, player);
+                self addOptBool(player.ReducedSpread, "Reduced Spread", ::ReducedSpread, player);
+
+                self addOptBool(player.LoopCharacterModelIndex, "Random Character Model Index", ::LoopCharacterModelIndex, player);
+                self addOptSlider("Set Vision", ::PlayerSetVision, Array("Default", "zombie_last_stand", "zombie_death", "flashbang", "zm_bgb_candy_bluez", "zm_bgb_candy_greenz", "zm_bgb_candy_purplez", "zm_bgb_candy_yellowz", "zm_bgb_now_you_see_me", "zombie_noire"), player);
+
+                self addOptBool(player HasPerk("specialty_sprintfire"), "Shoot While Sprinting", ::ShootWhileSprinting, player);
+                self addOptBool(player HasPerk("specialty_unlimitedsprint"), "Unlimited Sprint", ::UnlimitedSprint, player);
+
+                self addOptBool(player.ThirdPerson, "Third Person", ::ThirdPerson, player);
+                self addOptBool(player.UFOMode, "UFO Mode", ::UFOMode, player);
+                self addOpt("Visual Effects", ::newMenu, "Visual Effects");
+                self addOptSlider("Zombie Charms", ::ZombieCharms, Array("None", "Orange", "Green", "Purple", "Blue"), player);
             break;
         
         case "Perk Menu":
@@ -62,6 +89,15 @@ PopulateBasicScripts(menu, player)
 
             for(a = 0; a < bgb.size; a++)
                 array::add(MenuBGB, bgb[a], 0);
+
+            //Sorted by the name shown on screen, not the internal key -- GetArrayKeys hands them
+            //back in the engine's hash order, which looks random in a list this long
+            bgbLabels = [];
+
+            for(a = 0; a < MenuBGB.size; a++)
+                bgbLabels[a] = GobblegumName(MenuBGB[a]);
+
+            MenuBGB = SortKeysByLabel(MenuBGB, bgbLabels);
 
             self addMenu(menu);
 
@@ -152,7 +188,7 @@ Noclip1(player)
         player.nocliplinker = SpawnScriptModel(player.origin, "tag_origin");
         player PlayerLinkTo(player.nocliplinker, "tag_origin");
         player.DisableMenuControls = true;
-        player SetMenuInstructions(Array("[{+attack}] - Move Forward", "[{+speed_throw}] - Move Backwards", "[{+melee}] - Exit"));
+        player SetMenuInstructions(Array("[Fire] - Move Forward", "[Aim] - Move Backwards", "[Melee] - Exit"));
         
         while(Is_True(player.Noclip) && Is_Alive(player) && !player isPlayerLinked(player.nocliplinker))
         {
@@ -204,7 +240,8 @@ BindNoclip(player)
     
     while(Is_True(player.NoclipBind1))
     {
-        if(player FragButtonPressed() && !Is_True(player.DisableMenuControls))
+        //Grenade is also the menu's scroll-down key now, so the bind must not fire mid-scroll
+        if(player FragButtonPressed() && !Is_True(player.DisableMenuControls) && !player isInMenu(true))
         {
             player Noclip1(player);
             wait 0.2;
@@ -235,7 +272,7 @@ UFOMode(player)
         player.ufolinker = SpawnScriptModel(player.origin, "tag_origin");
         player PlayerLinkTo(player.ufolinker, "tag_origin");
         player.DisableMenuControls = true;
-        player SetMenuInstructions(Array("[{+attack}] - Move Up", "[{+speed_throw}] - Move Down", "[{+frag}] - Move Forward", "[{+melee}] - Exit"));
+        player SetMenuInstructions(Array("[Fire] - Move Up", "[Aim] - Move Down", "[Grenade] - Move Forward", "[Melee] - Exit"));
         
         while(Is_True(player.UFOMode) && Is_Alive(player) && !player isPlayerLinked(player.ufolinker))
         {
@@ -460,7 +497,22 @@ GivePlayerGobblegum(name, player)
             player zm_utility::disable_player_move_states(1);
 
             weapon = GetWeapon("zombie_bgb_grab");
+
+            //Never capture the return weapon mid weapon-switch: reading the in-transition 'none'
+            //weapon here is how Give All left players holding nothing -- the chew ended and
+            //switched "back" to no weapon at all
+            attempts = 0;
+
+            while(attempts < 20 && player GetCurrentWeapon() == level.weaponnone)
+            {
+                wait 0.1;
+                attempts++;
+            }
+
             curWeapon = player GetCurrentWeapon();
+
+            if(curWeapon == level.weaponnone && player GetWeaponsListPrimaries().size)
+                curWeapon = player GetWeaponsListPrimaries()[0];
 
             player GiveWeapon(weapon, player CalcWeaponOptions(level.bgb[name].camo_index, 0, 0));
             player SwitchToWeapon(weapon);
@@ -603,10 +655,57 @@ ReducedSpread(player)
 {
     player.ReducedSpread = BoolVar(player.ReducedSpread);
 
+    if(Is_True(player.NoRecoil)) //No Recoil already forces the spread to 0, so it wins over this option
+        return;
+
     if(Is_True(player.ReducedSpread))
         player SetSpreadOverride(1);
     else
         player ResetSpreadOverride();
+}
+
+//Was "No Recoil". BO3 applies weapon view kick on the client, from the weapon asset itself -- a server
+//script cannot reach it. Forcing the view angle each frame only fights the client, which is why the
+//first attempt drifted downwards and the second did nothing at all.
+//
+//What a server script genuinely controls is accuracy, so that is what this does now and it is named
+//for what it actually delivers: zero bullet spread plus Deadshot's no-sway aim.
+NoRecoil(player)
+{
+    player notify("EndNoRecoil");
+    player endon("disconnect");
+
+    player.NoRecoil = BoolVar(player.NoRecoil);
+
+    if(!Is_True(player.NoRecoil))
+    {
+        //Only take the perk back if this option is what gave it. Deadshot Daiquiri uses the same specialty.
+        if(Is_True(player.NoRecoilGavePerk))
+        {
+            player.NoRecoilGavePerk = undefined;
+
+            if(player HasPerk("specialty_bulletaccuracy") && !player HasPerk("specialty_deadshot"))
+                player UnSetPerk("specialty_bulletaccuracy");
+        }
+
+        if(Is_True(player.ReducedSpread))
+            player SetSpreadOverride(1);
+        else
+            player ResetSpreadOverride();
+
+        return;
+    }
+
+    player endon("EndNoRecoil");
+
+    if(!player HasPerk("specialty_bulletaccuracy"))
+    {
+        player.NoRecoilGavePerk = true;
+        player SetPerk("specialty_bulletaccuracy");
+    }
+
+    //Bullet spread to zero. Every shot lands exactly on the crosshair, hip fire included.
+    player SetSpreadOverride(0);
 }
 
 MultiJump(player)
@@ -917,7 +1016,50 @@ PlayerRevive(player)
         return;
 
     player zm_laststand::auto_revive(player);
+
+    PlayReviveSound();
 }
+
+//Revive sound, played on every player so the whole lobby hears a pickup rather than only whoever
+//was standing next to it.
+//
+//The alias is the gobblegum activation sound, not Phoenix Up's own. Two reasons: the Phoenix Up
+//alias could not be confirmed against this build, and a wrong alias fails SILENTLY -- which is
+//exactly what happened with the first attempt at this. Every alias below is one already used
+//elsewhere in this project, so it is known to exist. Swap the string here to change the sound.
+//
+//PlaySound on the player, not PlayLocalSound: the 2D aliases in this game carry a "_2d" suffix
+//(see zmb_player_disapparate_2d), so a plain alias handed to PlayLocalSound plays nothing at all.
+PlayReviveSound()
+{
+    //Reviving everyone calls PlayerRevive once per player -- one sound, not four stacked on top of
+    //each other
+    if(Is_True(level.ReviveSoundPlaying))
+        return;
+
+    level thread ReviveSoundDebounce();
+
+    foreach(player in level.players)
+    {
+        if(IsDefined(player) && IsPlayer(player))
+            player PlaySound("zmb_bgb_powerup_default");
+    }
+}
+
+ReviveSoundDebounce()
+{
+    level endon("game_ended");
+
+    level.ReviveSoundPlaying = true;
+    wait 1;
+    level.ReviveSoundPlaying = undefined;
+}
+
+//NOTE: Shoot To Revive is NOT defined here. It already exists as a level-wide feature in
+//Functions/server_tweakables.gsc (ShootToRevive / PlayerShootToRevive) and is surfaced in both
+//Server Tweakables and the Quick Menu. Adding a second per-player copy here put two functions of
+//the same name into the one compiled script, which is a coin toss over which one a ::reference
+//actually binds to.
 
 PlayerDeath(type, player)
 {

@@ -140,15 +140,24 @@ PopulateWeaponry(menu, player)
     }
 }
 
-PopulateWeaponCategoryMenu(menu, index, player)
+//allPlayers hands the picked weapon to everyone instead of one player. Same class filtering either
+//way, so the two lists can never drift apart.
+PopulateWeaponCategoryMenu(menu, index, player, allPlayers)
 {
     if(!IsDefined(index) || index < 0)
         return;
 
-    self addMenu(menu);
+    self addMenu(Is_True(allPlayers) ? (menu + " (All Players)") : menu);
 
     weaponClasses = Array("assault", "smg", "lmg", "sniper", "cqb", "pistol", "launcher", "special");
     weaponReclass = Array("ar", "smg", "lmg", "sniper", "shotgun", "pistol", "launcher", "special");
+
+    //What the loop below actually put on the page. The named entries after it are fallbacks for
+    //weapons the map doesn't register on its own -- but the box aliasing DOES register some of them
+    //(the Death Machine arrives that way whenever the Startup Preset rebuilds the box, which is on
+    //by default), and the fallback then listed the same gun a second time.
+    listed = [];
+    listedNames = [];
 
     foreach(weapon in GetArrayKeys(level.zombie_weapons))
     {
@@ -183,23 +192,167 @@ PopulateWeaponCategoryMenu(menu, index, player)
         if(zmClass != "weapon_" + weaponClasses[index])
             continue;
 
-        self addOptBool(player HasWeapon1(weapon), (IsDefined(weapon.displayname) && MakeLocalizedString(weapon.displayname) != "") ? weapon.displayname : weapon.name, ::GivePlayerWeapon, weapon, player);
+        //Shared with the box lists so a weapon reads the same everywhere, staff names included
+        weaponName = BoxWeaponName(weapon);
+
+        //Two different weapon entries can resolve to the SAME display name -- a base gun and a
+        //build-kit variant, or a weapon the box aliasing registered a second time under its own key.
+        //Both would draw as two identical rows. One row per name, first one wins.
+        if(isInArray(listedNames, weaponName))
+            continue;
+
+        //No checkbox in all-players mode -- there's no single player whose inventory it could reflect
+        if(Is_True(allPlayers))
+            self addOpt(weaponName, ::GiveAllPlayersWeapon, weapon);
+        else
+            self addOptBool(player HasWeapon1(weapon), weaponName, ::GivePlayerWeapon, weapon, player);
+
+        listed[listed.size] = weapon;
+        listedNames[listedNames.size] = weaponName;
     }
 
     if(menu == "Specials")
     {
-        defaultWeapon = GetWeapon("defaultweapon");
         minigun = GetWeapon("minigun");
 
-        self addOptBool(player HasWeapon1(defaultWeapon), "Default Weapon", ::GivePlayerWeapon, defaultWeapon, player);
-        self addOptBool(player HasWeapon1(minigun), minigun.displayname, ::GivePlayerWeapon, minigun, player);
+        if(IsDefined(minigun) && minigun != level.weaponnone && !isInArray(listed, minigun))
+        {
+            if(Is_True(allPlayers))
+                self addOpt(minigun.displayname, ::GiveAllPlayersWeapon, minigun);
+            else
+                self addOptBool(player HasWeapon1(minigun), minigun.displayname, ::GivePlayerWeapon, minigun, player);
+        }
+
+        //The upgraded monkey bomb. Registered under its internal name rather than a readable one,
+        //so it never showed up in any weapon list despite being a working, givable weapon.
+        monkey = GetWeapon("dubprime8");
+
+        if(IsWeaponAvailable("dubprime8"))
+        {
+            if(Is_True(allPlayers))
+                self addOpt("Upgraded Monkey Bomb", ::GiveAllPlayersEquipment, monkey);
+            else
+                self addOptBool(player HasWeapon(monkey), "Upgraded Monkey Bomb", ::GivePlayerEquipment, monkey, player);
+        }
 
         if(ReturnMapName() == "Shadows Of Evil")
         {
             teslaGun = GetWeapon("tesla_gun");
-            self addOptBool(player HasWeapon1(teslaGun), teslaGun.displayname, ::GivePlayerWeapon, teslaGun, player);
+
+            //Same fallback, same duplicate risk once the box has aliased it
+            if(IsDefined(teslaGun) && teslaGun != level.weaponnone && !isInArray(listed, teslaGun))
+            {
+                if(Is_True(allPlayers))
+                    self addOpt(teslaGun.displayname, ::GiveAllPlayersWeapon, teslaGun);
+                else
+                    self addOptBool(player HasWeapon1(teslaGun), teslaGun.displayname, ::GivePlayerWeapon, teslaGun, player);
+            }
         }
     }
+}
+
+
+//Hands one weapon to the whole lobby. Threaded per player by AllPlayersFunction, and the host is
+//included -- "all players" that skips you isn't what anyone means by it here.
+GiveAllPlayersWeapon(weapon)
+{
+    if(!IsDefined(weapon))
+        return;
+
+    self AllPlayersFunction(::GiveWeaponToPlayer, weapon, undefined, true);
+
+    name = (IsDefined(weapon.displayname) && MakeLocalizedString(weapon.displayname) != "") ? MakeLocalizedString(weapon.displayname) : weapon.name;
+    self iPrintlnBold("All Players Given ^2" + name);
+}
+
+
+
+
+//On-demand version of the empty spawn pistol: parks EVERY carried gun's clip AND reserve at 0 so
+//the fire key can't shoot or start a reload while scrolling, whichever weapon happens to be raised.
+//Unchecking hands each one its exact counts back. Both counts are needed per weapon -- with reserve
+//left, an empty-clip trigger pull just starts a reload.
+//
+//Stored as three parallel arrays rather than one weapon, because emptying only the raised gun left
+//the other one live and the fire key still discharged it after a weapon switch.
+IsHeldWeaponEmptied(player)
+{
+    if(!IsDefined(player.EmptiedList) || !player.EmptiedList.size)
+        return false;
+
+    //An emptied weapon can leave the inventory without passing through here -- the weapon limit
+    //takes it on the next buy. Forgetting it then matters: re-acquiring the same gun later would
+    //otherwise show a ticked "Emptied" box on a full weapon, and unticking it would write the old
+    //saved counts over the real ones. Only forget once NONE of them are still carried.
+    for(a = 0; a < player.EmptiedList.size; a++)
+    {
+        if(IsDefined(player.EmptiedList[a]) && player HasWeapon(player.EmptiedList[a]))
+            return true;
+    }
+
+    player.EmptiedList = undefined;
+    player.EmptiedClips = undefined;
+    player.EmptiedStocks = undefined;
+
+    return false;
+}
+
+EmptyHeldWeapon(player)
+{
+    if(IsHeldWeaponEmptied(player))
+    {
+        for(a = 0; a < player.EmptiedList.size; a++)
+        {
+            weapon = player.EmptiedList[a];
+
+            if(!IsDefined(weapon) || !player HasWeapon(weapon))
+                continue;
+
+            //A Max Ammo picked up while emptied beats the stored count -- never hand back less than
+            //the player already has
+            if(IsDefined(player.EmptiedClips[a]) && player.EmptiedClips[a] > player GetWeaponAmmoClip(weapon))
+                player SetWeaponAmmoClip(weapon, player.EmptiedClips[a]);
+
+            if(IsDefined(player.EmptiedStocks[a]) && player.EmptiedStocks[a] > player GetWeaponAmmoStock(weapon))
+                player SetWeaponAmmoStock(weapon, player.EmptiedStocks[a]);
+        }
+
+        player.EmptiedList = undefined;
+        player.EmptiedClips = undefined;
+        player.EmptiedStocks = undefined;
+
+        return self iPrintlnBold("Held Weapons ^2Refilled");
+    }
+
+    list = [];
+    clips = [];
+    stocks = [];
+
+    foreach(weapon in player GetWeaponsListPrimaries())
+    {
+        if(!IsDefined(weapon) || IsDefined(level.weaponnone) && weapon == level.weaponnone)
+            continue;
+
+        //Melee has no ammo to park, and the knife check keeps the bare fists out of the record
+        if(IsSubStr(weapon.name, "knife") || IsDefined(level.weaponbasemelee) && weapon == level.weaponbasemelee)
+            continue;
+
+        list[list.size] = weapon;
+        clips[clips.size] = player GetWeaponAmmoClip(weapon);
+        stocks[stocks.size] = player GetWeaponAmmoStock(weapon);
+
+        player SetWeaponAmmoClip(weapon, 0);
+        player SetWeaponAmmoStock(weapon, 0);
+    }
+
+    if(!list.size)
+        return self iPrintlnBold("^1ERROR: ^7No Weapons To Empty");
+
+    player.EmptiedList = list;
+    player.EmptiedClips = clips;
+    player.EmptiedStocks = stocks;
+
+    self iPrintlnBold("Held Weapons ^1Emptied");
 }
 
 TakeCurrentWeapon(player)
@@ -666,6 +819,41 @@ GivePlayerLoadout()
     }
 }
 
+//CanTakeCamo -- true only for the weapon classes that actually carry a camo material. Wonder and
+//hero weapons (Thundergun, Ray Gun, staffs, bows...) are ported/bespoke assets with no camo blend
+//layer, so no options integer will ever recolour them -- that is an ASSET limit, not something GSC
+//can change. Equipment, mines, melee and powerup weapons are the same. Everything else is a normal
+//gunsmith weapon that does take camo.
+CanTakeCamo(weapon)
+{
+    if(!IsDefined(weapon) || weapon == level.weaponnone)
+        return false;
+
+    if(IsSubStr(weapon.name, "_knife") || IsDefined(level.weaponbasemelee) && weapon == level.weaponbasemelee)
+        return false;
+
+    if(zm_utility::is_hero_weapon(weapon) || zm_utility::is_melee_weapon(weapon) || zm_utility::is_placeable_mine(weapon) || zm_equipment::is_equipment(weapon))
+        return false;
+
+    base = weapon;
+
+    if(zm_weapons::is_weapon_upgraded(base))
+        base = zm_weapons::get_base_weapon(base);
+
+    base = zm_weapons::get_nonalternate_weapon(base);
+
+    //Wonder weapons are flagged on the registered struct. The base weapon is the one that carries it.
+    if(IsDefined(level.zombie_weapons) && IsDefined(base.rootweapon) && IsDefined(level.zombie_weapons[base.rootweapon]) && Is_True(level.zombie_weapons[base.rootweapon].is_wonder_weapon))
+        return false;
+
+    return true;
+}
+
+//Restyles the held weapon in place with UpdateWeaponOptions -- the same native the game's own
+//scripts use to recolour a weapon already in hand (the Revelations nesting dolls do exactly this).
+//This replaced a take-weapon/give-weapon dance that quietly emptied the clip and dropped the AAT
+//every time; keeping the weapon in hand means ammo, attachments and AAT are all left alone.
+//CalcWeaponOptions(camo, 0, 0) is the canonical camo call and is what stock uses for it.
 SetPlayerCamo(camo, player)
 {
     weap = player GetCurrentWeapon();
@@ -673,12 +861,10 @@ SetPlayerCamo(camo, player)
     if(!IsDefined(weap) || weap == level.weaponnone)
         return;
 
-    weapon = player CalcWeaponOptions(camo, 0, 0);
-    NewWeapon = player GetBuildKitAttachmentCosmeticVariantIndexes(weap, zm_weapons::is_weapon_upgraded(player GetCurrentWeapon()));
-    
-    player TakeWeapon(weap);
-    player GiveWeapon(weap, weapon, NewWeapon);
-    player SetSpawnWeapon(weap, true);
+    if(!CanTakeCamo(weap))
+        return self iPrintlnBold("^1ERROR: ^7This Weapon Can't Be Recamo'd");
+
+    player UpdateWeaponOptions(weap, player CalcWeaponOptions(camo, 0, 0));
 
     weap.savedCamo = camo;
 }
@@ -691,8 +877,10 @@ FlashingCamo(player)
 
     while(Is_True(player.FlashingCamo))
     {
-        if(!player IsMeleeing() && !player IsSwitchingWeapons() && !player IsReloading() && !player IsSprinting() && !player IsUsingOffhand() && !zm_utility::is_placeable_mine(player GetCurrentWeapon()) && !zm_equipment::is_equipment(player GetCurrentWeapon()) && !player zm_utility::has_powerup_weapon() && !zm_utility::is_hero_weapon(player GetCurrentWeapon()) && !player zm_utility::in_revive_trigger() && !player.is_drinking && player GetCurrentWeapon() != level.weaponnone)
-            SetPlayerCamo(RandomInt(139), player);
+        //CanTakeCamo covers the melee/mine/equipment/hero checks and the wonder-weapon case, so it
+        //replaces the long class list that was here and won't spam the "can't recamo" print
+        if(!player IsMeleeing() && !player IsSwitchingWeapons() && !player IsReloading() && !player IsSprinting() && !player IsUsingOffhand() && !player zm_utility::has_powerup_weapon() && !player zm_utility::in_revive_trigger() && !player.is_drinking && CanTakeCamo(player GetCurrentWeapon()))
+            player UpdateWeaponOptions(player GetCurrentWeapon(), player CalcWeaponOptions(RandomInt(139), 0, 0));
         
         wait 0.25;
     }
@@ -714,6 +902,42 @@ GiveWeaponAAT(aat, player)
         player aat::remove(player GetCurrentWeapon());
         player clientfield::set_to_player("aat_current", 0);
     }
+}
+
+//Equipment counterpart of GiveAllPlayersWeapon -- host included, same as the weapon version
+GiveAllPlayersEquipment(equipment)
+{
+    if(!IsDefined(equipment))
+        return;
+
+    self AllPlayersFunction(::GiveEquipmentToPlayer, equipment, undefined, true);
+    self iPrintlnBold("All Players Given ^2" + BoxWeaponName(equipment));
+}
+
+//Give-only wrappers for the all-players lists. GivePlayerWeapon and GivePlayerEquipment are
+//TOGGLES -- run against someone who already holds that weapon they TAKE it. In the per-player menu
+//that is fine and a ticked checkbox says so, but the all-players lists deliberately draw no
+//checkbox and announce "given" either way, so anyone already carrying it quietly lost a gun.
+GiveWeaponToPlayer(weapon, player)
+{
+    if(!IsDefined(weapon) || !IsDefined(player) || !IsPlayer(player))
+        return;
+
+    if(player HasWeapon1(weapon))
+        return;
+
+    GivePlayerWeapon(weapon, player);
+}
+
+GiveEquipmentToPlayer(equipment, player)
+{
+    if(!IsDefined(equipment) || !IsDefined(player) || !IsPlayer(player))
+        return;
+
+    if(player HasWeapon(equipment))
+        return player GiveStartAmmo(equipment); //Already has it -- top it back up rather than removing it
+
+    player zm_weapons::weapon_give(equipment, false, false, true);
 }
 
 GivePlayerEquipment(equipment, player)
@@ -751,12 +975,16 @@ GivePlayerWeapon(weapon, player)
         return;
     }
     
+    //VERBATIM the original menu's give path. A "free a slot first" block used to live here -- it
+    //took the current weapon, which forces the engine into its own weapon switch, and the give's
+    //switch raced against it: weapons appeared for a moment then vanished. Stock weapon_give
+    //already handles the weapon limit internally, so nothing needs to happen before it.
     newWeapon = player zm_weapons::weapon_give(weapon, false, false, true);
     player GiveStartAmmo(newWeapon);
 
     if(!IsSubStr(newWeapon.name, "_knife"))
         player SetSpawnWeapon(newWeapon, true);
-    
+
     return newWeapon;
 }
 

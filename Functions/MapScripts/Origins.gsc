@@ -4,6 +4,10 @@ PopulateOriginsScripts(menu)
     {
         case "Origins Scripts":
             self addMenu(menu);
+                self addOpt("Craftables", ::newMenu, "Zombie Craftables"); //Craftables live with the map they belong to
+                self addOptBool(IsMapEasterEggComplete(), "Complete Easter Egg", ::CompleteMapEasterEgg);
+                self addOpt("Easter Egg Steps", ::newMenu, "Easter Egg Steps"); //Run one stage at a time instead of the whole quest
+                self addOpt("");
                 self addOptSlider("Weather", ::OriginsSetWeather, Array("None", "Rain", "Snow"));
                 self addOpt("Generators", ::newMenu, "Origins Generators");
                 self addOpt("Gateways", ::newMenu, "Origins Gateways");
@@ -12,6 +16,7 @@ PopulateOriginsScripts(menu)
                 self addOpt("Soul Boxes", ::newMenu, "Soul Boxes");
                 self addOpt("Challenges", ::newMenu, "Origins Challenges");
                 self addOpt("Staff Puzzles", ::newMenu, "Origins Puzzles");
+                self addOptBool(AllOriginsStaffsUpgraded(), "Upgrade All Staffs", ::ForceUpgradeAllStaffs);
                 self addOpt("G-Strike Quest", ::newMenu, "Origins G-Strike Quest");
                 self addOptBool(level flag::get("crypt_opened"), "Open Crypt", ::OpenOriginsCrypt);
                 self addOptBool(level.DisableMudSlowdown, "Disable Mud Slowdown", ::DisableMudSlowdown);
@@ -46,7 +51,17 @@ PopulateOriginsScripts(menu)
                 self addOpt("");
 
                 for(a = 0; a < gateways.size; a++)
-                    self addOptBool(GetGatewayState(gateways[a]), ReturnGatewayName(gateways[a].target), ::SetGatewayState, gateways[a]);
+                {
+                    if(!IsDefined(gateways[a]))
+                        continue;
+
+                    name = ReturnGatewayName(gateways[a].target);
+
+                    if(name == "Gateway" && IsDefined(gateways[a].script_int))
+                        name = "Gateway " + gateways[a].script_int;
+
+                    self addOptBool(GetGatewayState(gateways[a]), name, ::SetGatewayState, gateways[a]);
+                }
             break;
 
         case "Give Shovel Origins":
@@ -74,13 +89,13 @@ PopulateOriginsScripts(menu)
                     self addOpt("");
                     
                     foreach(box in boxes)
-                        self addOpt(ReturnSoulBoxName(box.script_int) + " Soul Box", ::FillSoulbox, box);
+                        self addOpt(ReturnSoulBoxName(box.script_int) + " Soul Box", ::FillSoulBox, box);
                 }
             break;
 
         case "Origins Challenges":
             if(!IsDefined(self.originsPlayer))
-                self.originsPlayer = level.players[0];
+                self.originsPlayer = (IsDefined(level.players) && level.players.size) ? level.players[0] : self;
 
             playerArray = [];
 
@@ -102,6 +117,7 @@ PopulateOriginsScripts(menu)
                 self addOpt("Fire", ::newMenu, "Fire Puzzles");
                 self addOpt("Lightning", ::newMenu, "Lightning Puzzles");
                 self addOpt("");
+                self addOptBool(AllOriginsStaffsUpgraded(), "Upgrade All Staffs", ::ForceUpgradeAllStaffs);
                 self addOptSlider("115 Rings", ::Align115Rings, Array("Ice", "Lightning", "Fire", "Wind"));
             break;
 
@@ -110,6 +126,7 @@ PopulateOriginsScripts(menu)
                 self addOptBool(level flag::get("ice_puzzle_1_complete"), "Tiles", ::CompleteIceTiles);
                 self addOptBool(level flag::get("ice_puzzle_2_complete"), "Tombstones", ::CompleteIceTombstones);
                 self addOptBool(level flag::get("staff_water_upgrade_unlocked"), "Damage Orb", ::OriginsDamageOrb, "ice");
+                self addOptBool(IsOriginsStaffUpgraded("staff_water"), "Upgrade Staff", ::ForceUpgradeOneStaff, "staff_water");
             break;
 
         case "Wind Puzzles":
@@ -117,6 +134,7 @@ PopulateOriginsScripts(menu)
                 self addOptBool(level flag::get("air_puzzle_1_complete"), "Rings", ::CompleteWindRings);
                 self addOptBool(level flag::get("air_puzzle_2_complete"), "Smoke", ::CompleteWindSmoke);
                 self addOptBool(level flag::get("staff_air_upgrade_unlocked"), "Damage Orb", ::OriginsDamageOrb, "air");
+                self addOptBool(IsOriginsStaffUpgraded("staff_air"), "Upgrade Staff", ::ForceUpgradeOneStaff, "staff_air");
             break;
 
         case "Fire Puzzles":
@@ -124,6 +142,7 @@ PopulateOriginsScripts(menu)
                 self addOptBool(level flag::get("fire_puzzle_1_complete"), "Fill Cauldrons", ::ComepleteFireCauldrons);
                 self addOptBool(level flag::get("fire_puzzle_2_complete"), "Light Torches", ::CompleteFireTorches);
                 self addOptBool(level flag::get("staff_fire_upgrade_unlocked"), "Damage Orb", ::OriginsDamageOrb, "fire");
+                self addOptBool(IsOriginsStaffUpgraded("staff_fire"), "Upgrade Staff", ::ForceUpgradeOneStaff, "staff_fire");
             break;
 
         case "Lightning Puzzles":
@@ -131,6 +150,7 @@ PopulateOriginsScripts(menu)
                 self addOptBool(level flag::get("electric_puzzle_1_complete"), "Song", ::CompleteLightningSong);
                 self addOptBool(level flag::get("electric_puzzle_2_complete"), "Turn Dials", ::CompleteLightningDials);
                 self addOptBool(level flag::get("staff_lightning_upgrade_unlocked"), "Damage Orb", ::OriginsDamageOrb, "lightning");
+                self addOptBool(IsOriginsStaffUpgraded("staff_lightning"), "Upgrade Staff", ::ForceUpgradeOneStaff, "staff_lightning");
             break;
         
         case "Origins G-Strike Quest":
@@ -456,14 +476,65 @@ OpenAllGateways()
         if(!IsDefined(gateway))
             continue;
 
-        if(GetGateWayState(gateway) != state)
-            SetGateWayState(gateway);
+        if(GetGatewayState(gateway) != state)
+            SetGatewayState(gateway);
     }
+}
+
+//The gramophone position struct was being looked up by array index using the gateway's script_int. struct::get_array
+//hands back the structs in spawn order, and script_int is the teleporter's id -- the two don't line up, so on most of
+//the gateways it either grabbed the wrong gramophone spot or ran off the end of the array and got nothing at all.
+//When that happened only the enable_teleporter flag got set and the gramophone side of the gateway stayed shut, which
+//is why the pads didn't actually work. It's now matched on script_int, with a nearest-struct fallback.
+GetGatewayGramophoneStruct(gateway)
+{
+    if(!IsDefined(gateway))
+        return undefined;
+
+    structs = struct::get_array("stargate_gramophone_pos", "targetname");
+
+    if(!IsDefined(structs) || !structs.size)
+        return undefined;
+
+    if(IsDefined(gateway.script_int))
+    {
+        for(a = 0; a < structs.size; a++)
+        {
+            if(IsDefined(structs[a]) && IsDefined(structs[a].script_int) && structs[a].script_int == gateway.script_int)
+                return structs[a];
+        }
+    }
+
+    //No matching id, so fall back to whichever gramophone spot is physically closest to this pad
+    if(!IsDefined(gateway.origin))
+        return undefined;
+
+    closest = undefined;
+    closestDist = undefined;
+
+    for(a = 0; a < structs.size; a++)
+    {
+        if(!IsDefined(structs[a]) || !IsDefined(structs[a].origin))
+            continue;
+
+        dist = DistanceSquared(gateway.origin, structs[a].origin);
+
+        if(!IsDefined(closestDist) || dist < closestDist)
+        {
+            closestDist = dist;
+            closest = structs[a];
+        }
+    }
+
+    return closest;
 }
 
 SetGatewayState(gateway)
 {
-    target = struct::get_array("stargate_gramophone_pos", "targetname")[gateway.script_int];
+    if(!IsDefined(gateway) || !IsDefined(gateway.script_int))
+        return self iPrintlnBold("^1ERROR: ^7Invalid Gateway");
+
+    target = GetGatewayGramophoneStruct(gateway);
 
     if(!GetGatewayState(gateway))
     {
@@ -479,15 +550,23 @@ SetGatewayState(gateway)
         if(IsDefined(target) && IsDefined(target.script_flag))
             level flag::clear(target.script_flag);
     }
+
+    self RefreshMenu(self getCurrent(), self getCursor(), true);
 }
 
 GetGatewayState(gateway)
 {
+    if(!IsDefined(gateway) || !IsDefined(gateway.script_int))
+        return false;
+
     return level flag::get("enable_teleporter_" + gateway.script_int);
 }
 
 ReturnGatewayName(targetname)
 {
+    if(!IsDefined(targetname))
+        return "Gateway";
+
     switch(targetname)
     {
         case "fire_teleport_player":
@@ -503,7 +582,7 @@ ReturnGatewayName(targetname)
             return "Lightning";
 
         default:
-            return "Unknown";
+            return CleanString(targetname);
     }
 }
 
@@ -952,7 +1031,7 @@ ComepleteFireCauldrons()
     level.FireCauldrons = true;
     curs = self getCursor();
     menu = self getCurrent();
-    self iPrintlnBold("^1" + ToUpper(GetMenuName()) + ": ^7A Player Must Stay In The Crazy Place While This Step Is Being Completed");
+    self iPrintlnBold("^1" + ToUpper(GetMenuName()) + ": ^7Completing This Step -- No Need To Stand In The Crazy Place");
 
     if(!IsDefined(level.sacrifice_volumes))
         level.sacrifice_volumes = GetEntArray("fire_sacrifice_volume", "targetname");
@@ -994,6 +1073,20 @@ ComepleteFireCauldrons()
     self RefreshMenu(menu, curs);
 }
 
+//Origins' staff puzzles normally want a player standing in the Crazy Place. Two things were wrong
+//with gating on that here.
+//
+//First, it reported nobody there when somebody was. This copy of the test is byte-for-byte the same
+//as the game's own, so the fault is in what it reads: the chamber struct and its radius are looked up
+//lazily, and if the game's chamber script has not initialised them yet the radius comes back
+//undefined -- every distance comparison against undefined is false, so the answer is always "empty".
+//
+//Second, the requirement is not ours to enforce. The menu completes these steps by simulating the
+//staff hits on the cauldrons directly rather than by having someone stand there and shoot, so
+//standing in the Crazy Place buys nothing.
+//
+//So it answers honestly when a player really is inside, and otherwise defers to the override below,
+//which is on -- the steps complete from anywhere on the map.
 is_chamber_occupied()
 {
     foreach(e_player in GetPlayers())
@@ -1002,16 +1095,24 @@ is_chamber_occupied()
             return 1;
     }
 
-    return 0;
+    return !Is_True(level.StaffPuzzleRequireChamber);
 }
 
 is_point_in_chamber(v_origin)
 {
     if(!IsDefined(level.s_chamber_center))
-    {
         level.s_chamber_center = struct::get("chamber_center", "targetname");
+
+    //Guarded, and this is the half that was reporting the Crazy Place empty. The old version wrote
+    //the radius only on the tick it first looked the struct up -- so if the game's own chamber script
+    //had already stored the struct WITHOUT a radius, that radius stayed undefined, and every distance
+    //comparison against undefined is false. It also wrote into the struct before checking there was
+    //one, which could take the calling thread down outright.
+    if(!IsDefined(level.s_chamber_center) || !IsDefined(level.s_chamber_center.script_float))
+        return false;
+
+    if(!IsDefined(level.s_chamber_center.radius_sq))
         level.s_chamber_center.radius_sq = (level.s_chamber_center.script_float * level.s_chamber_center.script_float);
-    }
 
     return (Distance2DSquared(level.s_chamber_center.origin, v_origin) < level.s_chamber_center.radius_sq);
 }
@@ -1079,7 +1180,7 @@ CompleteLightningSong()
     level.LightningSong = true;
     curs = self getCursor();
     menu = self getCurrent();
-    self iPrintlnBold("^1" + ToUpper(GetMenuName()) + ": ^7A Player Must Stay In The Crazy Place While This Step Is Being Completed");
+    self iPrintlnBold("^1" + ToUpper(GetMenuName()) + ": ^7Completing This Step -- No Need To Stand In The Crazy Place");
 
     order = Array(11, 7, 3, 7, 4, 2, 9, 5, 3); //The order is always the same
 
@@ -1302,8 +1403,25 @@ OpenOriginsCrypt()
     curs = self getCursor();
 
     level notify("open_all_gramophone_doors");
+    //Both of these were unguarded, and an undefined dereference does not warn -- it kills the thread
+    //on the spot. From the menu that just meant Open Crypt quietly did nothing. Called inline from
+    //Build All it killed the BUILD too, which is why only one staff ever got as far as a prompt.
     a_door_main = GetEntArray("chamber_entrance", "targetname");
+
+    if(!IsDefined(a_door_main) || a_door_main.size < 2 || !IsDefined(a_door_main[1]) || !IsDefined(a_door_main[1].targetname))
+    {
+        level.OpeningCrypt = undefined;
+        return self iPrintlnBold("^1ERROR: ^7Chamber Door Not Found On This Map");
+    }
+
     trig_position = struct::get(a_door_main[1].targetname + "_position", "targetname");
+
+    if(!IsDefined(trig_position))
+    {
+        level.OpeningCrypt = undefined;
+        return self iPrintlnBold("^1ERROR: ^7Gramophone Table Not Found");
+    }
+
     trig_position.has_vinyl = true;
     wait 0.5;
 
@@ -1313,15 +1431,47 @@ OpenOriginsCrypt()
     wait 6;
     level.b_open_all_gramophone_doors = undefined;
 
-    while(IsDefined(a_door_main[1]))
-        wait 0.1;
+    //Bounded -- the door entity is deleted when it finishes opening, and if it never does this would
+    //wait forever.
+    doorWait = 0;
 
-    if(IsDefined(trig_position.trigger))
-        trig_position.trigger notify("trigger", self);
-
-    while(!level flag::get("crypt_opened"))
+    while(IsDefined(a_door_main[1]) && doorWait < 100)
+    {
+        doorWait++;
         wait 0.1;
-    
+    }
+
+    //Wait for the crypt to actually be OPEN before asking for the gramophone back. This ordering is the
+    //whole reason the pickup was not happening.
+    //
+    //run_gramophone_door is a single loop around waittill("trigger"). After the placement notify it goes
+    //off into the placement branch -- spawning the model, opening the door, waiting on its own flags --
+    //and it is not back at that waittill until all of that is done. A notify sent while it is busy has
+    //nothing listening and is simply lost, which is what the old fixed wait of six seconds was gambling
+    //on and losing.
+    waited = 0;
+
+    while(!level flag::get("crypt_opened") && waited < 150)
+    {
+        waited++;
+        wait 0.1;
+    }
+
+    //Back at its waittill now, so the pickup lands. Retried rather than sent once: the thread returns to
+    //the waittill a moment after the flag is set, not on the same frame, and one notify into that gap
+    //would be lost the same way. Stops the moment gramophone_placed clears, which is the model actually
+    //coming off the table.
+    for(a = 0; a < 20; a++)
+    {
+        if(!level flag::get("gramophone_placed"))
+            break;
+
+        if(IsDefined(trig_position.trigger))
+            trig_position.trigger notify("trigger", self);
+
+        wait 0.25;
+    }
+
     level.OpeningCrypt = undefined;
     self RefreshMenu(menu, curs);
 }
@@ -1370,40 +1520,7 @@ OriginsGStrikeQuest(player)
     }
 
     if(player.sq_one_inch_punch_stage == 2)
-    {
-        spawnedZombies = [];
-        churchVolume = GetEnt("oneinchpunch_church_volume", "targetname");
-
-        if(IsDefined(churchVolume))
-        {
-            while(player.sq_one_inch_punch_stage == 2)
-            {
-                zombie = SpawnSacrificedZombie(churchVolume);
-                
-                if(IsDefined(zombie))
-                {
-                    spawnedZombies[spawnedZombies.size] = zombie;
-                    zombie DoDamage(zombie.health + 666, zombie.origin, player, player, undefined, "MOD_MELEE");
-                }
-            }
-        }
-
-        if(spawnedZombies.size)
-        {
-            for(a = 0; a < spawnedZombies.size; a++)
-            {
-                if(!IsDefined(spawnedZombies[a]) || !IsAlive(spawnedZombies[a]))
-                    continue;
-                
-                spawnedZombies[a] DoDamage(spawnedZombies[a].health + 666, spawnedZombies[a].origin);
-            }
-
-            wait 0.5;
-            spawnedZombies = undefined;
-        }
-
-        wait 0.5;
-    }
+        player GStrikeSacrificeStage(2, "oneinchpunch_church_volume");
 
     if(player.sq_one_inch_punch_stage == 3)
     {
@@ -1422,40 +1539,7 @@ OriginsGStrikeQuest(player)
     }
 
     if(player.sq_one_inch_punch_stage == 5)
-    {
-        spawnedZombies = [];
-        churchVolume = GetEnt("oneinchpunch_bunker_volume", "targetname");
-
-        if(IsDefined(churchVolume))
-        {
-            while(player.sq_one_inch_punch_kills < 20)
-            {
-                zombie = SpawnSacrificedZombie(churchVolume);
-                
-                if(IsDefined(zombie))
-                {
-                    spawnedZombies[spawnedZombies.size] = zombie;
-                    zombie DoDamage(zombie.health + 666, zombie.origin, player, player, undefined, "MOD_MELEE");
-                }
-            }
-        }
-
-        if(spawnedZombies.size)
-        {
-            for(a = 0; a < spawnedZombies.size; a++)
-            {
-                if(!IsDefined(spawnedZombies[a]) || !IsAlive(spawnedZombies[a]))
-                    continue;
-                
-                spawnedZombies[a] DoDamage(spawnedZombies[a].health + 666, spawnedZombies[a].origin);
-            }
-
-            wait 0.5;
-            spawnedZombies = undefined;
-        }
-
-        wait 0.5;
-    }
+        player GStrikeSacrificeStage(5, "oneinchpunch_bunker_volume");
 
     if(player.sq_one_inch_punch_stage == 6)
     {
@@ -1470,6 +1554,33 @@ OriginsGStrikeQuest(player)
     self RefreshMenu(menu, curs);
 }
 
+//The sacrifice stages used to spawn-and-kill zombies in a while loop with NO wait: the quest's own
+//kill counter only advances on later server frames, so the loop condition never changed within the
+//frame and it spawned unboundedly -- huge frame drops, then a G_Spawn crash. One zombie per tick
+//now, with a hard cap as the backstop, and the loop leaves as soon as the stock quest moves on.
+GStrikeSacrificeStage(stage, volumeName)
+{
+    self endon("disconnect");
+
+    volume = GetEnt(volumeName, "targetname");
+
+    if(!IsDefined(volume))
+        return;
+
+    for(a = 0; a < 40 && self.sq_one_inch_punch_stage == stage; a++)
+    {
+        zombie = SpawnSacrificedZombie(volume);
+
+        if(IsDefined(zombie))
+            zombie DoDamage(zombie.health + 666, zombie.origin, self, self, undefined, "MOD_MELEE");
+
+        //The pause is the fix: the quest needs frames to register each sacrifice
+        wait 0.25;
+    }
+
+    wait 0.5;
+}
+
 
 
 
@@ -1481,19 +1592,39 @@ DisableMudSlowdown()
     level.a_e_slow_areas = Is_True(level.DisableMudSlowdown) ? GetEntArray("trigger_out_of_bounds", "classname") : GetEntArray("player_slow_area", "targetname");
 }
 
+//The tank's cooldown is a wait() whose length is read ONCE, at the moment the wait starts. Writing
+//n_cooldown_timer after the tank has already stopped therefore changes nothing at all, which is why
+//this option appeared to do nothing.
+//
+//What matters is what the wait reads FROM. The tank's own script adds to n_cooldown_timer every
+//0.05s for as long as the tank is moving, scaled by how many players are riding, and then clamps the
+//result to a minimum of 2 when the cooldown begins. So holding that value at zero while the tank
+//moves leaves the shortest cooldown the tank's script will allow.
+//
+//Two other things were wrong. The loop tested IsDefined on its own flag, and a flag that has been
+//switched off is still defined -- so it never exited, and every press started another loop on top.
+//And it wrote str_location_current to an empty string to break the accumulate loop early; that field
+//is the tank's real position and other tank code reads it, so it is left alone now.
 DisableTankCooldown()
 {
     level.DisableTankCooldown = BoolVar(level.DisableTankCooldown);
 
-    while(IsDefined(level.DisableTankCooldown))
-    {
-        if(level.vh_tank flag::get("tank_moving"))
-            level.vh_tank.str_location_current = ""; //End the loop that sets the cooldown time while moving
+    if(!Is_True(level.DisableTankCooldown))
+        return level notify("EndTankCooldownOverride");
 
-        if(level.vh_tank flag::get("tank_cooldown"))
-            level.vh_tank.n_cooldown_timer = 2; //2 seconds is actuall the minimum the cooldown script allows
-        
-        wait 0.01;
+    level notify("EndTankCooldownOverride"); //Clear any earlier loop before starting this one
+    level endon("EndTankCooldownOverride");
+    level endon("game_ended");
+
+    while(Is_True(level.DisableTankCooldown))
+    {
+        //Guarded. The tank does not exist until the map builds it, and a flag lookup or field write
+        //on an undefined entity kills this thread outright with no message -- which on its own would
+        //have been enough to make the option look dead.
+        if(IsDefined(level.vh_tank))
+            level.vh_tank.n_cooldown_timer = 0;
+
+        wait 0.05; //Matches the rate the tank's own script accumulates at
     }
 }
 
@@ -1521,3 +1652,357 @@ OriginsTankSpeed(speed)
             level.vh_tank SetSpeedImmediate(8);
     }
 }
+
+//===================================================================================================
+//Force Upgrade Staffs -- Origins
+//
+//There is no "upgrade the staff" function to call. The map already runs one watcher per staff that
+//polls a single number -- charges_received -- and at 20 it does the whole upgrade itself: sets
+//is_charged, bumps the upgraded-staff count, fires the flag the Easter Egg reads, hides the plain
+//prop, puts the upgraded prop on the pedestal and arms its pickup trigger. That pickup is what
+//actually hands over the weapon.
+//
+//So none of this gives anybody a staff. It walks the same chain the map walks and lets the map's own
+//threads do every give and every counter, which is the only way the count that gates the Easter Egg
+//stays honest. Setting is_charged by hand, or handing over the upgraded weapon directly, is exactly
+//what would leave the quest half done.
+//===================================================================================================
+
+AllOriginsStaffsUpgraded()
+{
+    if(!IsDefined(level.a_elemental_staffs))
+        return false;
+
+    foreach(staff in level.a_elemental_staffs)
+    {
+        if(!IsDefined(staff) || !IsDefined(staff.charger) || !Is_True(staff.charger.is_charged))
+            return false;
+    }
+
+    return true;
+}
+
+IsOriginsStaffUpgraded(weapname)
+{
+    if(!IsDefined(level.a_elemental_staffs) || !IsDefined(level.a_elemental_staffs[weapname]))
+        return false;
+
+    staff = level.a_elemental_staffs[weapname];
+
+    return (IsDefined(staff.charger) && Is_True(staff.charger.is_charged));
+}
+
+//Who is actually carrying this element. The map records an owner, but the weapon in hand is the
+//tiebreaker -- that owner field is only cleared by the map's own respawn tracker.
+GetOriginsStaffHolder(staff)
+{
+    if(!IsDefined(staff) || !IsDefined(staff.w_weapon))
+        return undefined;
+
+    if(IsDefined(staff.e_owner) && IsPlayer(staff.e_owner) && staff.e_owner HasWeapon(staff.w_weapon))
+        return staff.e_owner;
+
+    foreach(player in level.players)
+    {
+        if(IsDefined(player) && IsPlayer(player) && player HasWeapon(staff.w_weapon))
+            return player;
+    }
+
+    return undefined;
+}
+
+//Returns 1 upgraded, 0 already upgraded, -1 couldn't
+ForceUpgradeOriginsStaff(staff)
+{
+    self endon("disconnect");
+
+    if(!IsDefined(staff) || !IsDefined(staff.charger) || !IsDefined(staff.upgrade) || !IsDefined(staff.w_weapon))
+        return -1;
+
+    //Safe to run twice. is_charged is the map's one "this element is upgraded" bit, and the base staff
+    //and its upgraded form share the same charger struct, so there is only ever one of it per element.
+    if(Is_True(staff.charger.is_charged))
+        return 0;
+
+    //Step 1 -- the gate. Two of the map's own threads have been parked waiting on this flag since the
+    //match started. Normally the crypt orb sets it, and Staff Puzzles -> Damage Orb does that properly
+    //and is worth running first, but setting it here loses nothing the upgrade itself needs.
+    if(IsDefined(staff.weapname) && !level flag::get(staff.weapname + "_upgrade_unlocked"))
+        level flag::set(staff.weapname + "_upgrade_unlocked");
+
+    //Step 2 -- wait for the charger trigger to exist. The thread that places the upgraded prop reads
+    //that field on its first line, so charging before it exists kills that thread and leaves the
+    //upgrade half done: no upgraded prop, no pickup, no ammo recharge. This is the one real race here.
+    for(a = 0; a < 200 && !IsDefined(staff.charge_trigger); a++)
+        wait 0.05;
+
+    if(!IsDefined(staff.charge_trigger))
+        return -1;
+
+    holder = GetOriginsStaffHolder(staff);
+    handBack = undefined;
+
+    //A downed carrier still has to give the staff up, or the element ends up existing twice -- but
+    //they must not be handed the upgrade mid-bleedout, so it waits on the pedestal for them.
+    if(IsDefined(holder) && Is_Alive(holder) && !holder isDown())
+        handBack = holder;
+
+    //Step 3 -- the staff goes into the charger. ORDER MATTERS HERE: is_inserted has to be set BEFORE
+    //the staff leaves anyone's hands. The map's respawn tracker reads it to decide whether a staff was
+    //lost, and if it decides one was, it re-arms the crafting table -- handing out a second copy of the
+    //very element that is about to be upgraded.
+    staff.charger.is_inserted = 1;
+
+    if(IsDefined(holder))
+    {
+        if(holder HasWeapon(staff.w_weapon))
+            holder TakeWeapon(staff.w_weapon);
+
+        //The revive staff only exists alongside an upgraded staff, so it goes when the staff goes. The
+        //map hands it back itself on pickup.
+        w_revive = GetWeapon("staff_revive");
+
+        if(IsDefined(w_revive) && holder HasWeapon(w_revive))
+        {
+            holder SetActionSlot(3, "altmode");
+            holder TakeWeapon(w_revive);
+        }
+
+        holder.staff_enum = 0;
+    }
+
+    staff.e_owner = undefined;
+
+    //Step 4 -- the souls. The map's own watcher takes it from here and does everything that matters.
+    if(!IsDefined(staff.charger.charges_received) || staff.charger.charges_received < 20)
+        staff.charger.charges_received = 20;
+
+    for(a = 0; a < 200 && !Is_True(staff.charger.is_charged); a++)
+        wait 0.05;
+
+    if(!Is_True(staff.charger.is_charged))
+        return -1;
+
+    //Step 5 -- hand the upgraded staff back through the map's OWN pickup trigger rather than by giving
+    //the weapon. The player is the message payload, so this works for anyone, host or not, standing
+    //anywhere on the map. Giving the weapon directly would skip the owner record, the revive staff and
+    //the ammo-recharge thread, and would leave the map's placement thread waiting forever.
+    if(IsDefined(handBack) && IsDefined(staff.upgrade.w_weapon))
+    {
+        //The trigger is assigned before the prop finishes moving onto the pedestal, and the wait that
+        //consumes the message is not armed until after -- so retry rather than notify once. Repeats
+        //are safe: the map latches the pickup, and strays land on nothing.
+        for(a = 0; a < 60 && IsDefined(staff.upgrade.trigger) && !handBack HasWeapon(staff.upgrade.w_weapon); a++)
+        {
+            staff.upgrade.trigger notify("trigger", handBack);
+            wait 0.25;
+        }
+    }
+
+    return 1;
+}
+
+//One option, all four staffs. Deliberately sequential: the four watchers are independent, but charging
+//them together stacks four lots of voice-over and races the "all four upgraded" count.
+ForceUpgradeAllStaffs()
+{
+    if(!IsDefined(level.a_elemental_staffs))
+        return self iPrintlnBold("^1ERROR: ^7The Staffs Are Not Set Up On This Map");
+
+    if(Is_True(level.UpgradingStaffs))
+        return self iPrintlnBold("^1ERROR: ^7The Staffs Are Already Being Upgraded");
+
+    level.UpgradingStaffs = true;
+    self endon("disconnect");
+
+    menu = self getCurrent();
+    curs = self getCursor();
+
+    done = 0;
+    already = 0;
+    failed = 0;
+
+    foreach(staff in level.a_elemental_staffs)
+    {
+        result = self ForceUpgradeOriginsStaff(staff);
+
+        if(result == 1)
+            done++;
+        else if(result == 0)
+            already++;
+        else
+            failed++;
+    }
+
+    //With all four charged, raise the crypt plinths so the staffs are visible resting in their
+    //holders. The map only does this once someone is standing in the Crazy Place, which is exactly
+    //what upgrading from the menu skips past.
+    if(AllOriginsStaffsUpgraded())
+        RaiseOriginsStaffPlinths();
+
+    level.UpgradingStaffs = undefined;
+
+    self RefreshMenu(menu, curs, true);
+    self iPrintlnBold("Staffs -- ^2" + done + " ^7Upgraded, ^3" + already + " ^7Already Done, ^1" + failed + " ^7Failed");
+}
+
+ForceUpgradeOneStaff(weapname)
+{
+    if(!IsDefined(level.a_elemental_staffs) || !IsDefined(level.a_elemental_staffs[weapname]))
+        return self iPrintlnBold("^1ERROR: ^7That Staff Is Not Set Up On This Map");
+
+    if(Is_True(level.UpgradingStaffs))
+        return self iPrintlnBold("^1ERROR: ^7A Staff Is Already Being Upgraded");
+
+    level.UpgradingStaffs = true;
+    self endon("disconnect");
+
+    menu = self getCurrent();
+    curs = self getCursor();
+
+    result = self ForceUpgradeOriginsStaff(level.a_elemental_staffs[weapname]);
+
+    //Only once every element is done -- the plinths are a set piece, not a per-staff step
+    if(AllOriginsStaffsUpgraded())
+        RaiseOriginsStaffPlinths();
+
+    level.UpgradingStaffs = undefined;
+    self RefreshMenu(menu, curs, true);
+
+    if(result == 1)
+        self iPrintlnBold("Staff ^2Upgraded");
+    else if(result == 0)
+        self iPrintlnBold("^3That Staff Is Already Upgraded");
+    else
+        self iPrintlnBold("^1ERROR: ^7Could Not Upgrade That Staff");
+}
+
+//Raises the four crypt plinths -- the holders where the gems normally rest -- so an upgraded staff can
+//be seen sitting in each one.
+//
+//The map does raise these itself, but its plinth thread waits on a player physically standing in the
+//Crazy Place before it moves anything, and that check is stock's own copy, not the menu's. Since the
+//staffs can now be upgraded from anywhere on the map, the plinths would otherwise stay down with
+//nothing visible in them.
+//
+//Destination is the plinth's own v_staff position where the map has already worked it out, and the
+//same 110-unit lift the map applies where it has not. Moving one that is already up is a no-op, so
+//this is safe to run more than once, and stock's thread moving it there later changes nothing.
+RaiseOriginsStaffPlinths()
+{
+    raised = 0;
+
+    //Element enums are 1-4: fire, air, lightning, water
+    for(a = 1; a <= 4; a++)
+    {
+        plinth = GetEnt("crystal_plinth" + a, "targetname");
+
+        if(!IsDefined(plinth) || !IsDefined(plinth.origin))
+            continue;
+
+        dest = IsDefined(plinth.v_staff) ? plinth.v_staff : (plinth.origin + (0, 0, 110));
+
+        plinth MoveTo(dest, 3);
+        plinth thread PlinthMoveSound();
+
+        raised++;
+    }
+
+    return raised;
+}
+
+//The map plays a loop while a plinth travels and a thud when it lands. Both aliases are the game's own.
+PlinthMoveSound()
+{
+    self endon("death");
+
+    self PlayLoopSound("zmb_chamber_plinth_move", 0.25);
+
+    wait 3;
+
+    self StopLoopSound(0.25);
+    self PlaySound("zmb_chamber_plinth_stop");
+}
+
+//Origins power is the six zone-capture generators, not a switch, which is why Turn On Power did
+//nothing here: the switch scan in ActivatePower had nothing to find.
+//
+//This sets the state the map itself reads, and then lets the map's own thread turn the power on.
+//
+//It does NOT call into zm_tomb_capture_zones, and that is not a style choice. This menu is injected
+//as scripts/shared/duplicaterender_mgr.gsc and can only reach namespaces declared in main.gsc's
+//include list -- all of which are core (_zm*, shared/*). A map-specific script is not in that list
+//and cannot be added to it: the include would be compiled in for EVERY map, and on the maps where
+//that script does not exist every one of them would fail to link. Calling
+//zm_tomb_capture_zones::set_player_controlled_area is exactly what produced "Unresolved external
+//C46A59AE with 0 parameters" on load.
+//
+//The map's own force-capture hook is no good either -- debug_watch_for_zone_capture is inside a
+///# #/ dev block, so in a retail build nothing is listening for force_zone_capture.
+//
+//What works, using only flag:: and clientfield:: from the shared scripts:
+//
+//  player_controlled per zone -- this is the real gate, not a cosmetic flag. The perk machines read
+//  it at USE time in check_perk_machine_valid, so setting it is what makes a zone's perks buyable.
+//  get_captured_zone_count counts these too, so any later recount agrees instead of undoing this.
+//
+//  power_onN per zone, which is all function_c3b54f6d does.
+//
+//  all_zones_captured last. The map's pack_a_punch_think is sitting on that flag in a live thread --
+//  no dev block -- and responds by assembling Pack-a-Punch, running the power-on lighting and
+//  setting power_on itself. So the power still comes from the map, not from us writing the flag.
+CaptureAllOriginsGenerators()
+{
+    if(!IsDefined(level.zone_capture) || !IsDefined(level.zone_capture.zones) || !level.zone_capture.zones.size)
+    {
+        self iPrintlnBold("^1ERROR: ^7Generators Aren't Ready Yet");
+        return false;
+    }
+
+    captured = 0;
+
+    foreach(zone in level.zone_capture.zones)
+    {
+        //flag::exists first, the same way the Der Eisendrache circles are checked -- these are structs
+        //and asking the flag system about a flag it never initialised is not worth risking
+        if(!IsDefined(zone) || !zone flag::exists("player_controlled"))
+            continue;
+
+        //Already ours
+        if(zone flag::get("player_controlled"))
+            continue;
+
+        zone flag::set("player_controlled");
+
+        if(zone flag::exists("attacked_by_recapture_zombies"))
+            zone flag::clear("attacked_by_recapture_zombies");
+
+        //script_int is the generator's number, 1 through 6, and every one of these names is built
+        //from it -- so no number, no state to set
+        if(IsDefined(zone.script_int))
+        {
+            level flag::set("power_on" + zone.script_int);
+            level clientfield::set("zone_capture_hud_generator_" + zone.script_int, 1);
+            level clientfield::set("zone_capture_monolith_crystal_" + zone.script_int, 0);
+        }
+
+        captured++;
+
+        //Spread over frames rather than firing six sets of clientfields at once
+        wait 0.05;
+    }
+
+    if(!captured)
+    {
+        self iPrintlnBold("^1ERROR: ^7All Generators Are Already On");
+        return false;
+    }
+
+    //Last, and only once every zone is marked -- this is the one the map is waiting on
+    level flag::set("all_zones_captured");
+
+    self iPrintlnBold("Generators Captured: ^2" + captured + " ^7-- Turning On Power");
+    return true;
+}
+
+

@@ -24,8 +24,9 @@ SetGameOverrides()
     
     level.callbackactorkilled = ::override_actor_killed;
 
-    if(ReturnMapName() != "Unknown")
-        level.custom_game_over_hud_elem = ::override_game_over_hud_elem;
+    //The game over screen is deliberately left alone. The menu used to restyle it ("Thanks For
+    //Playing" in RGB plus a hold-melee-to-restart prompt) and none of that is wanted -- the game's
+    //own end screen shows instead.
 
     if(IsDefined(level.player_score_override))
         level.saved_player_score_override = level.player_score_override;
@@ -114,7 +115,16 @@ CommonDamageOverride(mod, hit_location, hit_origin, player, amount, team, weapon
                 fx = SpawnFX(level._effect["bloodspurt"], hit_origin, direction_vec);
 
                 if(IsDefined(fx))
+                {
                     TriggerFX(fx);
+
+                    //SpawnFX hands back a PERSISTENT entity -- it is meant to be kept and re-fired,
+                    //which is why everything else that uses it in this project stores the handle and
+                    //deletes it. Dropping it on the floor leaked one entity per bullet AND one per
+                    //kill, which over a long match is hundreds of orphans. (playfx is the one-shot
+                    //call; SpawnFX is not.)
+                    fx thread deleteAfter(1);
+                }
             }
             
             if(IsDefined(player.hud_damagefeedback) && Is_True(player.ShowHitmarkers))
@@ -126,7 +136,12 @@ CommonDamageOverride(mod, hit_location, hit_origin, player, amount, team, weapon
                 self.health = 69;
             }
 
-            if(IsDefined(player.PlayerInstaKill) && (player.PlayerInstaKill == "All" || player.PlayerInstaKill == "Melee" && mod == "MOD_MELEE"))
+            //Fire = anything that isn't a melee hit, Melee = knife only, Both = either. "All" is the
+            //old name for Both and is still honoured so a saved setting doesn't silently stop working.
+            instaMelee = IsDefined(mod) && mod == "MOD_MELEE";
+            instaMode = IsDefined(player.PlayerInstaKill) ? player.PlayerInstaKill : "Disable";
+
+            if(instaMode == "Both" || instaMode == "All" || (instaMode == "Melee" && instaMelee) || (instaMode == "Fire" && !instaMelee))
             {
                 self.health = 1;
                 self DoDamage((self.health + 666), self.origin, player, self, hit_location, zm_utility::remove_mod_from_methodofdeath(mod));
@@ -141,6 +156,10 @@ override_actor_killed(einflictor, attacker, idamage, smeansofdeath, weapon, vdir
     if(game["state"] == "postgame")
         return;
     
+    //Straight call, not threaded -- the game decides whether this kill drops a power-up a moment
+    //after this callback returns, so the roll has to have happened by then
+    RollIncreasedDrop();
+
     if(IsDefined(level.ZombiesDeathFX))
         thread DisplayZombieEffect(level.ZombiesDeathFX, self.origin);
     
@@ -151,12 +170,36 @@ override_actor_killed(einflictor, attacker, idamage, smeansofdeath, weapon, vdir
             fx = SpawnFX(level._effect["bloodspurt"], self.origin, vdir);
 
             if(IsDefined(fx))
+            {
                 TriggerFX(fx);
+                fx thread deleteAfter(1); //Persistent entity -- see the note on the damage-side copy
+            }
         }
 
         if(IsDefined(attacker.hud_damagefeedback) && Is_True(attacker.ShowHitmarkers))
             attacker DamageFeedBack();
         
+        //Gun Game counts kills per player rather than per level -- everyone climbs their own rung.
+        //Late joiners are initialised here rather than only at mode start, or a player who joins
+        //(or rejoins) mid-match is silently excluded from the mode for good.
+        if(Is_True(level.initGunGame) && !Is_True(level.GunGameOver))
+        {
+            if(!IsDefined(attacker.GunGameKills))
+                attacker thread StartGunGameForPlayer();
+            else
+            {
+                attacker.GunGameKills++;
+
+                //Reset HERE, synchronously, not inside the threaded advance. If the reset waits on
+                //a thread that yields, two kills in one frame both see the goal and skip a rung.
+                if(attacker.GunGameKills >= level.GunGameKillGoal)
+                {
+                    attacker.GunGameKills = 0;
+                    attacker thread GunGameAdvance();
+                }
+            }
+        }
+
         if(Is_True(level.initAllTheWeapons))
         {
             baseWeapon = !IsVerkoMap() ? zm_weapons::get_base_weapon(weapon) : weapon;
@@ -172,7 +215,19 @@ override_actor_killed(einflictor, attacker, idamage, smeansofdeath, weapon, vdir
         }
     }
     
-    if(Is_True(self.explodingzombie) || Is_True(self.ZombieFling) || Is_True(level.ZombieRagdoll) || IsDefined(idamage) && IsInt(idamage) && idamage == 696969)
+    //Skipped entirely when the game has ALREADY ragdolled this zombie itself. The Thundergun's fling
+    //path does dodamage, and then -- after this callback has run -- calls startragdoll and
+    //launchragdoll on the same actor. Ragdolling it here as well means two ragdoll starts plus an
+    //extra "death" notify fired from inside the death callback, on one actor, in one frame. With a
+    //whole pile of zombies caught in a single blast that is the same corruption repeated twenty-odd
+    //times at once, which is what the crash dumps look like: a null read, not an entity shortage.
+    //deathpoints_already_given is the term that actually works. Stock sets thundergun_death at
+    //_zm_weap_thundergun.gsc:381, AFTER the dodamage at :362 that runs this callback -- so on the
+    //one path this guard exists for, it is still false when tested. deathpoints_already_given is
+    //set at :361, one line BEFORE the damage, precisely so the death path can read it.
+    ragdollAlready = Is_True(self.thundergun_death) || Is_True(self.dont_die_on_me) || Is_True(self.deathpoints_already_given);
+
+    if(!ragdollAlready && (Is_True(self.explodingzombie) || Is_True(self.ZombieFling) || Is_True(level.ZombieRagdoll) || IsDefined(idamage) && IsInt(idamage) && idamage == 696969))
     {
         self thread zm_spawner::zombie_ragdoll_then_explode(VectorScale(vdir, 145), attacker);
 
@@ -234,93 +289,10 @@ DisplayZombieEffect(fx, origin)
     if(IsDefined(impactfx))
     {
         PlayFXOnTag(level._effect[fx], impactfx, "tag_origin");
-        impactfx deleteAfter(0.5);
+        //THREADED. deleteAfter is a plain function with a wait in it, so calling it directly parked
+        //the caller here for half a second -- and the caller is the dying zombie's own thread.
+        impactfx thread deleteAfter(0.5);
     }
-}
-
-override_game_over_hud_elem(player, game_over, survived)
-{
-    game_over.alignx = "CENTER";
-    game_over.aligny = "MIDDLE";
-
-    game_over.horzalign = "CENTER";
-    game_over.vertalign = "MIDDLE";
-
-    game_over.y = (game_over.y - 130);
-    game_over.foreground = 1;
-    game_over.fontscale = 3;
-    game_over.alpha = 0;
-    game_over.color = player hasMenu() ? level.RGBFadeColor : (1, 1, 1);
-    game_over.hidewheninmenu = 1;
-
-    game_over SetText(player hasMenu() ? "Thanks For Using " + GetMenuName() + " Developed By CF4_99" : &"ZOMBIE_GAME_OVER");
-    game_over FadeOverTime(1);
-    game_over.alpha = 1;
-
-    if(player IsSplitScreen())
-    {
-        game_over.fontscale = 2;
-        game_over.y = (game_over.y + 40);
-    }
-
-    survived.alignx = "CENTER";
-    survived.aligny = "MIDDLE";
-
-    survived.horzalign = "CENTER";
-    survived.vertalign = "MIDDLE";
-
-    survived.y = (survived.y - 100);
-    survived.foreground = 1;
-    survived.fontscale = 2;
-    survived.alpha = 0;
-    survived.color = player hasMenu() ? level.RGBFadeColor : (1, 1, 1);
-    survived.hidewheninmenu = 1;
-
-    if(player IsHost())
-        player thread HoldMeleeToRestart(survived);
-
-    if(player IsSplitScreen())
-    {
-        survived.fontscale = 1.5;
-        survived.y = (survived.y + 40);
-    }
-}
-
-HoldMeleeToRestart(survived)
-{
-    if(!IsDefined(self))
-        return;
-    
-    self endon("disconnect");
-
-    while(survived.alpha != 1)
-        wait 0.05;
-    
-    survived SetText("Press & Hold [{+melee}] To Restart The Match");
-    goal = 15; //1.5 seconds
-
-    while(1)
-    {
-        count = 0;
-
-        while(self MeleeButtonPressed())
-        {
-            count++;
-
-            if(count >= goal)
-                break;
-            
-            wait 0.1;
-        }
-
-        if(count >= goal)
-            break;
-        
-        wait 0.01;
-    }
-
-    if(count >= goal)
-        ServerRestartGame();
 }
 
 player_out_of_playable_area_monitor()

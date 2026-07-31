@@ -4,6 +4,10 @@ PopulateRevelationsScripts(menu)
     {
         case "Revelations Scripts":
             self addMenu(menu);
+                self addOpt("Craftables", ::newMenu, "Zombie Craftables"); //Craftables live with the map they belong to
+                self addOptBool(IsMapEasterEggComplete(), "Complete Easter Egg", ::CompleteMapEasterEgg);
+                self addOpt("Easter Egg Steps", ::newMenu, "Easter Egg Steps"); //Run one stage at a time instead of the whole quest
+                self addOpt("");
                 self addOpt("Challenges", ::newMenu, "Map Challenges");
                 self addOpt("Keeper Companion Parts", ::newMenu, "Revelations Keeper Companion");
                 self addOptBool(level flag::get("all_power_on"), "Corrupt All Generators", ::RevelationsPowerOn);

@@ -31,7 +31,7 @@ SpawnSkybase()
             return false;
 
         self.DisableMenuControls = true;
-        self SetMenuInstructions(Array("[{+attack}] - Increase Distance", "[{+speed_throw}] - Decrease Distance", "[{+activate}] - Confirm Location", "[{+melee}] - Cancel"));
+        self SetMenuInstructions(Array("[Fire] - Increase Distance", "[Aim] - Decrease Distance", "[Use] - Confirm Location", "[Melee] - Cancel"));
 
         preview = [];
 
@@ -221,7 +221,7 @@ SpawnSkybase()
     array::thread_all(corners, ::SpawnableArray, "Skybase");
 
     //SpawnProp(origin = (0, 0, 0), model = "defaultactor", angles = (0, 0, 0), bounce = true, glow = true, triggerFunction, hintString)
-    bottle = SpawnProp(origin + (10, (55 * (y + 1)), 55), GetSpawnablePerkBottle(), (0, 0, 0), true, true, ::SkybasePerkTrigger, "Press ^3[{+activate}]^7 For All Perks");
+    bottle = SpawnProp(origin + (10, (55 * (y + 1)), 55), GetSpawnablePerkBottle(), (0, 0, 0), true, true, ::SkybasePerkTrigger, "Press ^3[Use]^7 For All Perks");
 
     if(!IsDefined(bottle))
         return false;

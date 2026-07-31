@@ -1,4 +1,4 @@
-PopulateFunScripts(menu, player)
+﻿PopulateFunScripts(menu, player)
 {
     switch(menu)
     {
@@ -6,44 +6,51 @@ PopulateFunScripts(menu, player)
             if(!IsDefined(player.DamagePointsMultiplier))
                 player.DamagePointsMultiplier = 1;
             
+            //Alphabetical below the divider. Long list, so finding an option by name beats
+            //grouping by control type. Reset All Mods sits above it because it is the one row
+            //here that undoes the rest, and it clears this player's mods everywhere -- not just
+            //the ones on this page.
             self addMenu(menu);
-                self addOpt("Earthquake", ::SendEarthquake, player);
+                self addOpt("Reset All Mods", ::ResetPlayerModifications, player);
+                self addOpt("");
+
                 self addOpt("Adventure Time", ::AdventureTime, player);
-                self addOpt("Force Field Options", ::newMenu, "Force Field Options");
-                self addOpt("Effects Man Options", ::newMenu, "Effects Man Options");
-                self addOpt("Sounds & Jingles", ::newMenu, "Sounds & Jingles");
-                self addOpt("Hit Markers", ::newMenu, "Hit Markers");
-                self addOptSlider("Insta-Kill", ::PlayerInstaKill, Array("Disable", "All", "Melee"), player);
-                self addOptSlider("Death Skull", ::SpawnDeathSkull, Array("Spawn", "Delete All"), player);
-                self addOptSlider("Mount Camera", ::PlayerMountCamera, Array("Disable", "j_head", "j_neck", "j_spine4", "j_spinelower", "j_mainroot", "pelvis", "j_ankle_le", "j_ankle_ri"), player);
-                self addOptSlider("Shoot Power-Ups", ::ShootPowerUps, Array("Disable", "Drop", "Apply Physics"), player);
-                self addOptBool(player.DropCamera, "Drop Camera", ::PlayerDropCamera, player);
-                self addOptBool(player.DeadOpsView, "Dead Ops View", ::DeadOpsView, player);
-                self addOptBool(player.ZombieCounter, "Zombie Counter", ::ZombieCounter, player);
-                self addOptBool(player.LightProtector, "Light Protector", ::LightProtector, player);
-                self addOptBool(player.SpecialMovements, "Special Movements", ::SpecialMovements, player);
-                self addOptBool(player GetPlayerGravity() == 136, "Moon Gravity", ::MoonGravity, player);
-                self addOptBool(player.IceSkating, "Ice Skating", ::IceSkating, player);
-                self addOptBool(player.ForgeMode, "Forge Mode", ::ForgeMode, player);
-                self addOptBool(player.SpecNade, "Spec-Nade", ::SpecNade, player);
-                self addOptBool(player.NukeNades, "Nuke Nades", ::NukeNades, player);
-                self addOptBool(player.CodJumper, "Cod Jumper", ::CodJumper, player);
-                self addOptBool(player.FrogJump, "Frog Jump", ::FrogJump, player);
-                self addOptBool(player.Jetpack, "Jetpack", ::Jetpack, player);
-                self addOptBool(player.HealthBar, "Health Bar", ::HealthBar, player);
                 self addOptBool(player.ClusterGrenades, "Cluster Grenades", ::ClusterGrenades, player);
+                self addOptBool(player.CodJumper, "Cod Jumper", ::CodJumper, player);
+                self addOptBool(player.DeadOpsView, "Dead Ops View", ::DeadOpsView, player);
+                self addOptSlider("Death Skull", ::SpawnDeathSkull, Array("Spawn", "Delete All"), player);
+                self addOptBool(player.DeleteGun, "Delete Gun", ::DeleteGun, player);
+                self addOptBool(player.DisableEarningPoints, "Disable Earning Points", ::DisableEarningPoints, player);
+                self addOptBool(player.DropCamera, "Drop Camera", ::PlayerDropCamera, player);
+                self addOpt("Earthquake", ::SendEarthquake, player);
+                self addOpt("Effects Man Options", ::newMenu, "Effects Man Options");
                 self addOptBool(player.ElectricFireCherry, "Electric Fire Cherry", ::ElectricFireCherry, player);
-                self addOptBool(player.HumanCentipede, "Human Centipede", ::HumanCentipede, player);
-                self addOptBool(player.RocketRiding, "Rocket Riding", ::RocketRiding, player);
+                self addOptBool(player.ExtraGore, "Extra Gore", ::ExtraGore, player);
+                self addOptBool(player.ForgeMode, "Forge Mode", ::ForgeMode, player);
+                self addOpt("Force Field Options", ::newMenu, "Force Field Options");
+                self addOptBool(player.FrogJump, "Frog Jump", ::FrogJump, player);
                 self addOptBool(player.GrapplingGun, "Grappling Gun", ::GrapplingGun, player);
                 self addOptBool(player.GravityGun, "Gravity Gun", ::GravityGun, player);
-                self addOptBool(player.DeleteGun, "Delete Gun", ::DeleteGun, player);
-                self addOptBool(player.RapidFire, "Rapid Fire", ::RapidFire, player);
-                self addOptBool(player.ExtraGore, "Extra Gore", ::ExtraGore, player);
                 self addOptBool(player HasPerk("specialty_locdamagecountsasheadshot"), "Head Drama", ::HeadDrama, player);
-                self addOptBool(player.PowerUpMagnet, "Power-Up Magnet", ::PowerUpMagnet, player);
-                self addOptBool(player.DisableEarningPoints, "Disable Earning Points", ::DisableEarningPoints, player);
+                self addOptBool(player.HealthBar, "Health Bar", ::HealthBar, player);
+                self addOpt("Hit Markers", ::newMenu, "Hit Markers");
+                self addOptBool(player.HumanCentipede, "Human Centipede", ::HumanCentipede, player);
+                self addOptBool(player.IceSkating, "Ice Skating", ::IceSkating, player);
+                self addOptSlider("Insta-Kill", ::PlayerInstaKill, Array("Disable", "Fire", "Melee", "Both"), player);
+                self addOptBool(player.Jetpack, "Jetpack", ::Jetpack, player);
+                self addOptBool(player.LightProtector, "Light Protector", ::LightProtector, player);
+                self addOptBool(player GetPlayerGravity() == 136, "Moon Gravity", ::MoonGravity, player);
+                self addOptSlider("Mount Camera", ::PlayerMountCamera, Array("Disable", "j_head", "j_neck", "j_spine4", "j_spinelower", "j_mainroot", "pelvis", "j_ankle_le", "j_ankle_ri"), player);
+                self addOptBool(player.NukeNades, "Nuke Nades", ::NukeNades, player);
                 self addOptIncSlider("Points Multiplier", ::DamagePointsMultiplier, 1, 1, 10, 0.5, player);
+                self addOptBool(player.PowerUpMagnet, "Power-Up Magnet", ::PowerUpMagnet, player);
+                self addOptBool(player.RapidFire, "Rapid Fire", ::RapidFire, player);
+                self addOptBool(player.RocketRiding, "Rocket Riding", ::RocketRiding, player);
+                self addOptSlider("Shoot Power-Ups", ::ShootPowerUps, Array("Disable", "Drop", "Apply Physics"), player);
+                self addOpt("Sounds & Jingles", ::newMenu, "Sounds & Jingles");
+                self addOptBool(player.SpecNade, "Spec-Nade", ::SpecNade, player);
+                self addOptBool(player.SpecialMovements, "Special Movements", ::SpecialMovements, player);
+                self addOptBool(player.ZombieCounter, "Zombie Counter", ::ZombieCounter, player);
             break;
         
         case "Force Field Options":
@@ -98,6 +105,8 @@ PopulateFunScripts(menu, player)
                 array::add(MenuVOXCategory, CleanString(category, true), 0);
 
             self addMenu(menu);
+                self addOpt("Stop Sounds", ::StopPlayingSounds, player);
+                self addOpt("");
                 self addOpt("Perk Jingles & Quotes", ::newMenu, "Perk Jingles & Quotes");
 
                 for(a = 0; a < MenuVOXCategory.size; a++)
@@ -377,6 +386,19 @@ PlayPerkMachineSound(sound, player)
 {
     player notify("sndDone");
 	player PlaySoundWithNotify(sound, "sndDone");
+}
+
+//Kills whatever jingle, quote or vox line is currently playing. The sndDone notify ends the
+//PlaySoundWithNotify above so a queued line can't start after the silence.
+StopPlayingSounds(player)
+{
+    if(!IsDefined(player) || !IsPlayer(player))
+        return;
+
+    player notify("sndDone");
+    player StopSounds();
+
+    self iPrintlnBold("Sounds ^1Stopped");
 }
 
 create_and_play_dialog(category, subcategory, player)
@@ -817,7 +839,9 @@ GetLightProtectorTarget(distance = 500)
         if(!CanControl(zombies[a]) || zombies[a] DamageConeTrace(self.origin, self) < 0.1 || Distance(self.origin, zombies[a].origin) > distance || Is_True(zombies[a].LightProtector))
             continue;
         
-        if(zombies[a].archetype == "zombie" && !Is_True(zombies[a].zombie_think_done) || zombies[a].archetype != "zombie" && Is_True(zombies[a].ignoreme))
+        //zombie_think_done is only ever set on menu-spawned zombies, so requiring it rejected every
+        //ordinary round zombie -- see the note in Functions/aimbot.gsc
+        if(Is_True(zombies[a].ignoreme))
             continue;
         
         if(!IsDefined(enemy))
@@ -888,8 +912,8 @@ ForgeMode(player)
 
     if(Is_True(player.ForgeMode))
     {
-        player iPrintlnBold("Aim At Entities/Zombies/Players To Pick Them Up");
-        player iPrintlnBold("[{+attack}] To Release");
+        player iPrintlnBold("Hold [Aim] At Entities/Zombies/Players To Pick Them Up");
+        player iPrintlnBold("Press [Fire] To Release");
         
         grabEnt = undefined;
 
@@ -1068,12 +1092,17 @@ NukeNade()
     
     for(a = 0; a < zombies.size; a++)
     {
-        if(!IsDefined(zombies[a]) || !IsAlive(zombies[a]) || Distance(origin, zombies[a].origin) > 500)
+        if(!CanTouchZombie(zombies[a]) || Distance(origin, zombies[a].origin) > 500)
             continue;
-        
+
         zombies[a].ZombieFling = true;
         zombies[a] clientfield::increment("zm_nuked");
         wait 0.1;
+
+        //Re-tested across the wait. Something else can kill this zombie during that tenth of a
+        //second, and DoDamage on an actor already on its death path is a write into teardown.
+        if(!CanTouchZombie(zombies[a]))
+            continue;
 
         zombies[a] DoDamage((zombies[a].health + 666), origin);
     }
@@ -1189,26 +1218,94 @@ Jetpack(player)
 
     if(player isPlayerLinked() && !Is_True(player.Jetpack))
         return self iPrintlnBold("^1ERROR: ^7Player Is Linked To An Entity");
-    
+
     if(Is_True(player.NoclipBind1) && !Is_True(player.Jetpack))
         return self iPrintlnBold("^1ERROR: ^7Player Has Noclip Bind Enabled");
-    
+
     player.Jetpack = BoolVar(player.Jetpack);
 
     if(Is_True(player.Jetpack))
     {
-        player iPrintlnBold("Press & Hold [{+frag}] To Use Jetpack");
+        player iPrintlnBold("Press & Hold [Grenade] To Use Jetpack");
+
+        held = 0;
+        tick = 0;
 
         while(Is_True(player.Jetpack))
         {
-            if(player FragButtonPressed() && !player isPlayerLinked())
+            //Grenade doubles as the menu's scroll-down key, so no thrust while a menu is open
+            if(player FragButtonPressed() && !player isPlayerLinked() && !player isInMenu(true))
             {
-                if(player IsOnGround())
-                    player SetOrigin((player.origin + (0, 0, 5)));
-                
-                Earthquake(0.55, 0.05, player GetTagOrigin("back_low"), 25);
-                player SetVelocity((player GetVelocity() + (0, 0, 50)));
-                PlayFX(level._effect["character_fire_death_torso"], player GetTagOrigin("back_low"));
+                onGround = player IsOnGround();
+
+                //A single nudge to break contact with the floor, and one short shake to sell the
+                //launch. This used to fire an Earthquake on EVERY tick of the loop -- twenty screen
+                //shakes a second for as long as the button was held, which is what made it unusable.
+                if(onGround)
+                {
+                    player SetOrigin(player.origin + (0, 0, 8));
+
+                    if(!held)
+                        Earthquake(0.3, 0.4, player.origin, 200);
+                }
+
+                //Thrust ramps while the button is held rather than snapping to full power, so it
+                //still feels like it has weight to lift -- it just actually lifts it now.
+                //
+                //Gravity pulls at roughly 800 units per second squared. The loop runs twenty times a
+                //second, so the old 50 per tick came to 1000 against that 800: barely 200 of real
+                //climb, which is why it took so much holding to leave the ground. This starts at
+                //1400 and builds to 2600, so a tap is a hop and a held press is a proper climb.
+                held++;
+
+                if(held > 20)
+                    held = 20;
+
+                thrust = 70 + (held * 3);
+
+                vel = player GetVelocity();
+
+                //Halve any existing fall rather than adding on top of it. Without this, thrust after
+                //a long drop spends itself cancelling the fall and reads as the pack having no power
+                //at exactly the moment you most want it.
+                if(vel[2] < 0)
+                    vel = (vel[0], vel[1], (vel[2] * 0.5));
+
+                //Horizontal drive along where you are looking, YAW ONLY. Without this every bit of thrust
+                //went into Z, which is why it flew like a lift rather than a jetpack.
+                //
+                //Pitch is deliberately flattened out. Using the full look vector means a glance downward
+                //drives you into the floor at full speed, which is a considerably worse ride than it
+                //sounds -- this way looking down just means you descend under gravity while still moving
+                //where you are facing.
+                angles = player GetPlayerAngles();
+                forward = AnglesToForward((0, angles[1], 0));
+
+                //Horizontal is SET, not added, and that difference matters. Vertical can accumulate
+                //because gravity pulls against it every tick and the two find a balance. Nothing opposes
+                //horizontal, so adding to it each tick runs away to absurd speed inside a second.
+                //
+                //Ramps with the same held counter as the lift, so a tap drifts and a held press flies.
+                //320 is a bit above sprint, which reads as fast without being uncontrollable indoors.
+                speed = 60 + (held * 13);
+
+                if(speed > 320)
+                    speed = 320;
+
+                player SetVelocity((forward[0] * speed, forward[1] * speed, (vel[2] + thrust)));
+
+                //Exhaust every fourth tick. Twenty a second was most of the visual noise, on top of
+                //the shake.
+                if(!(tick % 4))
+                    PlayFX(level._effect["character_fire_death_torso"], player GetTagOrigin("back_low"));
+
+                tick++;
+            }
+            else
+            {
+                //Released, so the next press starts from the bottom of the ramp again
+                held = 0;
+                tick = 0;
             }
 
             wait 0.05;
@@ -1746,8 +1843,8 @@ GravityGun(player)
 
     if(Is_True(player.GravityGun))
     {
-        player iPrintlnBold("Aim At Entities/Zombies/Players To Pick Them Up");
-        player iPrintlnBold("[{+attack}] To Launch");
+        player iPrintlnBold("Hold [Aim] At Entities/Zombies/Players To Pick Them Up");
+        player iPrintlnBold("Press [Fire] To Launch");
 
         grabEnt = undefined;
         
@@ -1851,42 +1948,65 @@ RapidFire(player)
 
     player.RapidFire = BoolVar(player.RapidFire);
     
-    if(Is_True(player.RapidFire))
+    if(!Is_True(player.RapidFire))
+        return player notify("EndRapidFire");
+
+    while(Is_True(player.RapidFire))
     {
-        while(Is_True(player.RapidFire))
+        player waittill("weapon_fired");
+
+        weapon = player GetCurrentWeapon();
+
+        if(!IsDefined(weapon) || weapon == level.weaponnone)
+            continue;
+
+        //TWO bugs lived here, and between them they are why some guns felt completely unaffected.
+        //
+        //One: the burst only ran inside "while(player AttackButtonPressed())". That is fine for a
+        //fully automatic gun, where the trigger stays down -- and useless for a semi-automatic one,
+        //a shotgun, a sniper or anything else you TAP, because the button is already released by the
+        //time the notify is handled. Those weapons got zero extra shots, which is exactly "behaves
+        //as it normally would". The burst now runs off the shot itself and does not care whether the
+        //trigger is still held.
+        //
+        //Two, and worse: the target was traced only 100 units ahead -- about two metres. Every extra
+        //bullet was fired into the air just past the muzzle, so even on the automatic weapons where
+        //the burst DID run, the extra rounds hit nothing you were aiming at. 8192 is the range stock
+        //traces weapons over (see _zm_weap_thundergun.gsc:247-248 for the same view_pos + scaled
+        //forward pattern).
+        shots = 0;
+
+        while(shots < 2 && Is_True(player.RapidFire))
         {
-            player waittill("weapon_fired");
+            if(!IsDefined(player) || !IsAlive(player))
+                break;
 
-            weapon = player GetCurrentWeapon();
+            current = player GetCurrentWeapon();
 
-            if(!IsDefined(weapon) || weapon == level.weaponnone)
-                continue;
-            
-            while(player AttackButtonPressed())
-            {
-                currentWeapon = player GetCurrentWeapon();
+            if(!IsDefined(current) || current == level.weaponnone || current != weapon)
+                break;
 
-                if(!IsDefined(currentWeapon) || currentWeapon == level.weaponnone || currentWeapon != weapon)
-                    break;
-                
-                start = player GetWeaponMuzzlePoint();
+            start = player GetWeaponMuzzlePoint();
 
-                if(!IsDefined(start) || !IsVec(start))
-                    start = player GetEye();
-                
-                fwdDir = player GetWeaponForwardDir();
-            
-                if(!IsDefined(fwdDir) || !IsVec(fwdDir))
-                    fwdDir = AnglesToForward(player GetPlayerAngles());
-                
-                MagicBullet(weapon, start, BulletTrace(start, start + fwdDir * 100, 0, undefined)["position"] + (RandomFloatRange(-5, 5), RandomFloatRange(-5, 5), RandomFloatRange(-5, 5)), player);
-                wait 0.1;
-            }
+            if(!IsDefined(start) || !IsVec(start))
+                start = player GetEye();
+
+            fwdDir = player GetWeaponForwardDir();
+
+            if(!IsDefined(fwdDir) || !IsVec(fwdDir))
+                fwdDir = AnglesToForward(player GetPlayerAngles());
+
+            //Ignore the shooter so the trace cannot terminate on the player's own hitbox, and let it
+            //pass through characters -- MagicBullet fires a real bullet along the path, so aiming it
+            //at the surface behind the horde damages everything on the way rather than only the first
+            //zombie. The jitter is small now that the distance is real; at 100 units it dominated.
+            end = BulletTrace(start, start + VectorScale(fwdDir, 8192), 0, player)["position"];
+
+            MagicBullet(weapon, start, end + (RandomFloatRange(-2, 2), RandomFloatRange(-2, 2), RandomFloatRange(-2, 2)), player);
+
+            shots++;
+            wait 0.05;
         }
-    }
-    else
-    {
-        player notify("EndRapidFire");
     }
 }
 
@@ -1946,3 +2066,4 @@ DamagePointsMultiplier(multiplier, player)
 {
     player.DamagePointsMultiplier = multiplier;
 }
+

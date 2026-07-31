@@ -1,4 +1,4 @@
-//Sharpshooter game mode developed by CF4_99
+//Sharpshooter game mode
 initSharpshooter(type)
 {
     if(Is_True(level.initSharpshooter) || Is_True(level.GameModeSelected))
@@ -6,10 +6,15 @@ initSharpshooter(type)
     level.initSharpshooter = true;
     level.GameModeSelected = true;
 
+    //A random track to open on. Disabled from Game Modes if it is not wanted.
+    PlayRandomGameModeMusic();
+
     level endon("game_ended");
+    level endon("EndGameMode"); //so Stop Game Mode actually ends this
     
-    thread SetRound(15);
-    level.zombie_vars["zombie_between_round_time"] = 0.1;
+    if(ChangeRoundValidation())
+        thread SetRound(15); //only when the game will actually accept it - it used to error out on screen
+    SetModeRoundIntermission(); //Snapshots the real gap first, so Stop Game Mode can hand it back
     level thread SSGameOverHandle();
 
     weaponArray = [];
@@ -52,27 +57,31 @@ initSharpshooter(type)
         if(!Is_True(player._retain_perks))
             thread PlayerRetainPerks(player);
         
-        //remove everyones verification
-        player.accessLevel = GetAccessLevels()[1];
-        
-        if(player isInMenu(true))
-            player thread closeMenu1();
-        
-        player notify("endMenuMonitor");
+        //The host and developers keep their menu. Wiping everyone's access and killing menuMonitor
+        //left no way to turn the game mode back off, or to open any menu again for the rest of the match.
+        if(!player IsHost() && !player isDeveloper())
+        {
+            player.accessLevel = GetAccessLevels()[1];
 
-        if(Is_True(player.menuMonitor))
-            player.menuMonitor = BoolVar(player.menuMonitor);
-        
+            if(player isInMenu(true))
+                player thread closeMenu1();
+
+            player notify("endMenuMonitor");
+
+            if(Is_True(player.menuMonitor))
+                player.menuMonitor = BoolVar(player.menuMonitor);
+        }
+
         player thread ModeWeaponMonitor(weaponArray);
     }
 
     wait 0.1;
     level.indexSharpshooter = 0;
 
-    foreach(msg in Array("Game Mode: Sharpshooter\nDeveloped By: CF4_99", "You Will Get A New Weapon Every 30 Seconds\nSurvive As Long As You Can"))
+    foreach(msg in Array("Game Mode: Sharpshooter\nby Noctura", "You Will Get A New Weapon Every 30 Seconds\nSurvive As Long As You Can"))
         thread typeWriter(msg);
 
-    while(level.indexSharpshooter < (weaponArray.size - 1))
+    while(Is_True(level.GameModeSelected) && level.indexSharpshooter < (weaponArray.size - 1))
     {
         foreach(player in level.players)
         {
@@ -107,7 +116,10 @@ initSharpshooter(type)
     }
 
     wait 1;
-    
+
+    if(!Is_True(level.GameModeSelected))
+        return;
+
     foreach(player in level.players)
     {
         if(Is_Alive(player))

@@ -350,7 +350,7 @@ SeatSystem(type)
 
     self MakeUsable();
     self SetCursorHint("HINT_NOICON");
-    self SetHintString("Press [{+activate}] To Ride The " + type);
+    self SetHintString("Press [Use] To Ride The " + type);
 
     while(IsDefined(self))
     {
@@ -388,7 +388,7 @@ SeatSystem(type)
         player.OnSpawnable = true;
         self.Rider = player;
 
-        self SetHintString("Press [{+activate}] To Exit The " + type);
+        self SetHintString("Press [Use] To Exit The " + type);
         wait 1;
     }
 }
@@ -402,7 +402,7 @@ StopRidingSpawnable(type, seat)
     if(IsDefined(seat))
     {
         seat.Rider = undefined;
-        seat SetHintString("Press [{+activate}] To Ride The " + type);
+        seat SetHintString("Press [Use] To Ride The " + type);
     }
 
     if(Is_True(self.OnSpawnable))
@@ -1065,7 +1065,7 @@ AddActiveTeleporter(skipLink = false, skipDelete = false)
 
     self MakeUsable();
     self SetCursorHint("HINT_NOICON");
-    self SetHintString("Press ^3[{+activate}]^7 To Teleport");
+    self SetHintString("Press ^3[Use]^7 To Teleport");
     self thread ActivateTeleporter();
 
     while(IsDefined(self))

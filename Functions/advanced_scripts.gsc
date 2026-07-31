@@ -4,17 +4,17 @@ PopulateAdvancedScripts(menu)
     {
         case "Advanced Scripts":
             self addMenu(menu);
-                self addOpt("Custom Sentry", ::newMenu, "Custom Sentry");
-                self addOpt("Artillery Strike", ::ArtilleryStrike);
-                self addOpt("Flyable UFO", ::FlyableUFO);
                 self addOptSlider("AC-130", ::AC130, Array("Fly", "Walking"));
+                self addOpt("Artillery Strike", ::ArtilleryStrike);
+                self addOptBool(self.BodyGuard, "Body Guard", ::BodyGuard);
                 self addOptSlider("Controllable Zombie", ::ControllableZombie, Array("Friendly", "Enemy"));
-                self addOptBool(self.ZombieTeleportGrenades, "Zombie Teleport Grenades", ::ZombieTeleportGrenades);
+                self addOpt("Custom Sentry", ::newMenu, "Custom Sentry");
+                self addOpt("Flyable UFO", ::FlyableUFO);
 
                 if(ReturnMapName() != "Moon" && ReturnMapName() != "Origins")
                     self addOptBool(level.MoonDoors, "Moon Doors", ::MoonDoors);
-                
-                self addOptBool(self.BodyGuard, "Body Guard", ::BodyGuard);
+
+                self addOptBool(self.ZombieTeleportGrenades, "Zombie Teleport Grenades", ::ZombieTeleportGrenades);
             break;
         
         case "Custom Sentry":
@@ -125,7 +125,9 @@ CustomSentryGetTarget()
         if(!IsDefined(zombies[a]) || !IsAlive(zombies[a]) || zombies[a] DamageConeTrace(self.origin, self) < 0.1)
             continue;
         
-        if(zombies[a].archetype == "zombie" && !Is_True(zombies[a].zombie_think_done) || zombies[a].archetype != "zombie" && Is_True(zombies[a].ignoreme))
+        //zombie_think_done is only ever set on menu-spawned zombies, so requiring it rejected every
+        //ordinary round zombie -- see the note in Functions/aimbot.gsc
+        if(Is_True(zombies[a].ignoreme))
             continue;
         
         if(!IsDefined(enemy))
@@ -515,7 +517,7 @@ RefreshAC130HUD(ammo)
     for(a = 0; a < AC130HudValues.size; a++)
         self.AC130HUD[self.AC130HUD.size] = self createRectangle("CENTER", Int(StrTok(AC130HudValues[a], ",")[0]), Int(StrTok(AC130HudValues[a], ",")[1]), Int(StrTok(AC130HudValues[a], ",")[2]), Int(StrTok(AC130HudValues[a], ",")[3]), (1, 1, 1), 1, 1, "white");
     
-    button = self GamepadUsedLast() ? "[{+weapnext_inventory}]" : "[{+activate}]";
+    button = self GamepadUsedLast() ? "[Switch Weapon]" : "[Use]";
     self.AC130HUD[self.AC130HUD.size] = self createText("objective", 1.2, 1, text + "\n^3" + button + " ^7To Change Weapon", "LEFT", -80, 240, 1, (1, 1, 1));
 }
 
@@ -579,7 +581,7 @@ FlyableUFO()
 
     self PlayerLinkTo(playerLinker, "tag_origin");
     hud = self createWaypoint(self TraceBullet());
-    self SetMenuInstructions(Array("[{+attack}] - Fire Orb", "[{+speed_throw}] - Move Forward", "[{+frag}] - Move Up", "[{+smoke}] - Move Down", "[{+melee}] - Exit"));
+    self SetMenuInstructions(Array("[Fire] - Shoot Orb", "[Aim] - Move Forward", "[Grenade] - Move Up", "[Tactical] - Move Down", "[Melee] - Exit"));
     
     while(1)
     {
@@ -1015,6 +1017,12 @@ ZombieTeleportGrenades()
 
             for(a = 0; a < zombies.size; a++)
             {
+                //Was completely unguarded. A grenade landing in a crowd that a Thundergun or an
+                //instakill has just cleared meant ForceTeleport straight into an actor the engine
+                //was tearing down.
+                if(!CanTouchZombie(zombies[a]))
+                    continue;
+
                 zombies[a] ForceTeleport(origin);
                 zombies[a].find_flesh_struct_string = "find_flesh";
                 zombies[a].ai_state = "find_flesh";
@@ -1039,7 +1047,7 @@ ArtilleryStrike()
     wait 0.25;
 
     self.DisableMenuControls = true;
-    self SetMenuInstructions(Array("[{+attack}] - Confirm Location", "[{+melee}] - Cancel"));
+    self SetMenuInstructions(Array("[Fire] - Confirm Location", "[Melee] - Cancel"));
     hud = createWaypoint(self TraceBullet());
     
     while(1)
@@ -1084,22 +1092,62 @@ ArtilleryStrike()
     
     if(IsDefined(targetPos))
     {
-        targetPos = targetPos + (0, 0, 3500);
+        //How much clear space is directly above the target. Firing from a fixed 3500 units up only
+        //works under open sky -- indoors every shell detonated on the ceiling and nothing ever
+        //reached the floor, which is why this looked broken in buildings.
+        //
+        //Measured from the returned impact position rather than the trace fraction, so it needs
+        //nothing from the trace beyond the field the aiming loop above already relies on. With
+        //nothing overhead the trace runs its full length and this comes back as the full 3500.
+        up = BulletTrace(targetPos + (0, 0, 16), targetPos + (0, 0, 3500), 0, self);
+        headroom = up["position"][2] - targetPos[2];
 
-        for(a = -1; a < 2; a += 2)
+        if(headroom > 600)
         {
-            for(b = 0; b < 5; b++)
+            //Enough room to drop into. Start just under whatever is overhead instead of at a fixed
+            //height, so a tall room works the same way open ground does.
+            drop = headroom - 100;
+
+            if(drop > 3500)
+                drop = 3500;
+
+            launchPos = targetPos + (0, 0, drop);
+
+            for(a = -1; a < 2; a += 2)
             {
-                MagicBullet(GetWeapon("launcher_standard"), targetPos, targetPos - (0, b * (a * 25), 2500));
-                wait 0.25;
+                for(b = 0; b < 5; b++)
+                {
+                    MagicBullet(GetWeapon("launcher_standard"), launchPos, targetPos + (0, b * (a * 25), 0));
+                    wait 0.25;
+                }
+            }
+
+            for(a = -1; a < 2; a += 2)
+            {
+                for(b = 0; b < 5; b++)
+                {
+                    MagicBullet(GetWeapon("launcher_standard"), launchPos, targetPos + (b * (a * 25), 0, 0));
+                    wait 0.25;
+                }
             }
         }
-
-        for(a = -1; a < 2; a += 2)
+        else
         {
-            for(b = 0; b < 5; b++)
+            //Low ceiling, so nothing can come down. The salvo comes in FLAT instead: ten shells
+            //ringed around the target at about waist height, each flown into it. Same count and
+            //same rhythm as the drop, and it still lands on the marker.
+            for(a = 0; a < 10; a++)
             {
-                MagicBullet(GetWeapon("launcher_standard"), targetPos, targetPos - (b * (a * 25), 0, 2500));
+                angle = a * 36;
+                start = targetPos + (Cos(angle) * 220, Sin(angle) * 220, 40);
+
+                //Trace back OUT from the target to the ring point. If a wall is in the way the trace
+                //stops at it, and that impact point is a spot inside the room -- so the shell always
+                //launches from somewhere it can actually fly from, instead of out of solid geometry.
+                clear = BulletTrace(targetPos + (0, 0, 40), start, 0, self);
+
+                MagicBullet(GetWeapon("launcher_standard"), clear["position"], targetPos + (0, 0, 20));
+
                 wait 0.25;
             }
         }
